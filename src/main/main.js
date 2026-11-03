@@ -57,6 +57,7 @@ const store = require('./store');
 const { Tracker } = require('./tracker');
 const browserBridge = require('./browserBridge');
 const localApi = require('./localApi');
+const mcpServer = require('./mcpServer');
 const activityWatch = require('./activityWatch');
 const { BreakReminder } = require('./breakReminder');
 const { TimeBudget } = require('./timeBudget');
@@ -233,6 +234,7 @@ function bootstrap() {
     if (awTimer) clearInterval(awTimer);
     browserBridge.stop();
     localApi.stop();
+    mcpServer.stop();
     store.flush();
     store.releaseOwnership(); // let the next instance take over immediately
     log.sessionEnd('before-quit'); // clears running.flag => next start reads "clean"
@@ -768,7 +770,8 @@ function setupIpc() {
     ...tracker.getStatus()
   }));
   ipcMain.handle('settings:get', () => store.getSettings());
-  ipcMain.handle('settings:set', (_e, partial) => {
+  ipcMain.handle('settings:set', (_e, partial) => applySettings(partial));
+  function applySettings(partial) {
     const before = store.getSettings();
     const next = store.setSettings(partial);
     if (partial && typeof partial.autoLaunch === 'boolean' && partial.autoLaunch !== before.autoLaunch) {
@@ -786,6 +789,18 @@ function setupIpc() {
       maybeSendTelegramIntro();
     }
     return next;
+  }
+  mcpServer.start({
+    getState: () => ({ tracking: store.getSettings().tracking, paused: isPaused(), locked, ...tracker.getStatus() }),
+    breakStatus: () => breakReminder ? breakReminder.getStatus() : { isBeeping: false, nextCheckAt: null },
+    computeDashboard,
+    applySettings,
+    setTracking,
+    forceBreak: () => { if (breakReminder) { breakReminder.forcePrompt(); presentBreakPromptIfRinging(); } },
+    resetSession: () => tracker.resetSession(),
+    forest: () => forest,
+    forestLive: () => forest.liveView(),
+    toggleForestTask: (id) => { const t = store.forestToggleTask(id); if (t && t.done) forest.checkAchievements(); return t; },
   });
 
   ipcMain.handle('breaks:testBeep', () => { if (breakReminder) breakReminder.testBeep(); });
