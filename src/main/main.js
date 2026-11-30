@@ -839,6 +839,36 @@ function setupIpc() {
     computeDashboard,
     applySettings,
     setTracking,
+    setGlobalLimit: (seconds) => {
+      const before = store.getTimeBudgetStatus().startSeconds;
+      const result = store.setGlobalLimit(seconds);
+      const after = store.getTimeBudgetStatus().startSeconds;
+      const addedMinutes = Math.max(0, after - before) / 60;
+      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('הגדלת מגבלת זמן המסך', addedMinutes));
+      if (timeBudget) timeBudget.check();
+      return result;
+    },
+    withdrawFromVault: (seconds) => {
+      const before = store.getVaultStatus().seconds;
+      const result = store.withdrawFromVault(seconds);
+      const after = store.getVaultStatus().seconds;
+      const addedMinutes = Math.max(0, before - after) / 60;
+      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('משיכת זמן מהכספת', addedMinutes));
+      if (timeBudget) timeBudget.check();
+      return result;
+    },
+    depositToVault: (seconds) => {
+      const result = store.depositToVault(seconds);
+      if (timeBudget) timeBudget.check();
+      return result;
+    },
+    logHabit: (id, amount, when) => {
+      const habit = store.getHabits().find((h) => h.id === id);
+      const result = store.logHabit(id, amount, when);
+      if (result && habit) notifyHabitTimeReward(habit, amount, when);
+      if (timeBudget) timeBudget.check();
+      return result;
+    },
     forceBreak: () => { if (breakReminder) { breakReminder.forcePrompt(); presentBreakPromptIfRinging(); } },
     resetSession: () => tracker.resetSession(),
     forest: () => forest,
