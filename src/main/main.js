@@ -880,12 +880,14 @@ function setupIpc() {
     const habit = store.getHabits().find((h) => h.id === habitId);
     const loggedAmount = store.clampLogAmount(amount);
     let result = { locked: false };
+    let target = 'budget';
     if (breakReminder && breakReminder.getStatus().isLocked) {
+      target = 'break';
       result = breakReminder.logHabitForTime(habitId, loggedAmount);
     } else if (timeBudget && timeBudget.isLocked()) {
       result = timeBudget.logHabitAndCheck(habitId, loggedAmount);
     }
-    if (habit) notifyHabitTimeReward(habit, loggedAmount, null);
+    if (habit) notifyHabitTimeReward(habit, loggedAmount, null, target);
     if (timeBudget) timeBudget.check();
     return result;
   });
