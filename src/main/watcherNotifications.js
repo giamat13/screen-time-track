@@ -28,7 +28,7 @@ function settingChangeMessages(before = {}, after = {}) {
 function formatMinutes(minutes) {
   const value = Math.round(Number(minutes) * 100) / 100;
   if (!Number.isFinite(value) || value <= 0) return '';
-  const amount = Number.isInteger(value) ? String(value) : String(value);
+  const amount = String(value);
   return `${amount} ${value === 1 ? 'minute' : 'minutes'}`;
 }
 
