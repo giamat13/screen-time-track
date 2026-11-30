@@ -348,8 +348,10 @@ class BreakReminder {
 
   _tickLock() {
     const settings = this._getSettings() || {};
-    if (settings.studyMode || settings.notMe) {
-      this._unlock(settings.studyMode ? 'study_mode_enabled' : 'not_me_enabled');
+    if (settings.studyMode || settings.notMe || !settings.tracking) {
+      const reason = settings.studyMode ? 'study_mode_enabled'
+        : settings.notMe ? 'not_me_enabled' : 'tracking_disabled';
+      this._unlock(reason);
       return;
     }
     const now = Date.now();
