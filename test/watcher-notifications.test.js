@@ -39,9 +39,17 @@ assert.deepStrictEqual(
   settingChangeMessages({ timeBudget: { enabled: true } }, { timeBudget: { enabled: false } }),
   ['🔴 Screen time limit lock disabled.']
 );
-assert.strictEqual(timeAddedMessage('Reading habit reward', 15), '⏱ Reading habit reward added 15 minutes to the screen time budget.');
-assert.strictEqual(timeAddedMessage('Reading habit reward', 1), '⏱ Reading habit reward added 1 minute to the screen time budget.');
-assert.strictEqual(timeAddedMessage('Vault withdrawal', 5, 'break'), '⏱ Vault withdrawal reduced the break lock by 5 minutes.');
+const durationMessages = [
+  timeAddedMessage('Reading habit reward', 15),
+  timeAddedMessage('Reading habit reward', 1),
+  timeAddedMessage('Vault withdrawal', 5, 'break'),
+];
+assert.deepStrictEqual(durationMessages, [
+  '⏱ Reading habit reward added 15 minutes to the screen time budget.',
+  '⏱ Reading habit reward added 1 minute to the screen time budget.',
+  '⏱ Vault withdrawal reduced the break lock by 5 minutes.',
+]);
+englishOnly(durationMessages);
 assert.strictEqual(timeAddedMessage('Vault withdrawal', 0), null);
 
 const unlockMessages = [
