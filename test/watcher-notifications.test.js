@@ -2,6 +2,8 @@ const assert = require('assert');
 const {
   settingChangeMessages,
   timeAddedMessage,
+  habitRewardMessage,
+  shouldNotifyComputerUnlocked,
   computerUnlockedMessage,
 } = require('../src/main/watcherNotifications');
 
@@ -51,6 +53,25 @@ assert.deepStrictEqual(durationMessages, [
 ]);
 englishOnly(durationMessages);
 assert.strictEqual(timeAddedMessage('Vault withdrawal', 0), null);
+
+
+const habitRewardMessages = [
+  habitRewardMessage({ name: 'Reading', emoji: '📚' }, 15),
+  habitRewardMessage({ name: 'Stretching', emoji: '🧘' }, 2, 'break'),
+];
+assert.deepStrictEqual(habitRewardMessages, [
+  '⏱ 📚 Reading earned 15 minutes of extra screen time.',
+  '⏱ 🧘 Stretching earned 2 minutes off the break lock.',
+]);
+assert.strictEqual(habitRewardMessage({ name: 'No reward' }, 0), null);
+assert.strictEqual(habitRewardMessage({ name: 'No reward' }, -3), null);
+englishOnly(habitRewardMessages);
+
+// Only emergency releases are covered by their own alert. Vault withdrawals
+// transfer previously earned time and must not send an unlock alert.
+assert.strictEqual(shouldNotifyComputerUnlocked('vault_withdrawal'), false);
+assert.strictEqual(shouldNotifyComputerUnlocked('urgent_release'), false);
+assert.strictEqual(shouldNotifyComputerUnlocked('budget_cleared'), true);
 
 const unlockMessages = [
   computerUnlockedMessage('break', 'timer'),
