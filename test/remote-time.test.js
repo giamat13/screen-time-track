@@ -8,9 +8,14 @@ const path = require('path');
 const Module = require('module');
 
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'st-remote-test-'));
+let idleSeconds = 0;
+const electronMock = {
+  app: { getPath: () => userData },
+  powerMonitor: { getSystemIdleTime: () => idleSeconds },
+};
 const realLoad = Module._load;
 Module._load = function (request, ...rest) {
-  if (request === 'electron') return { app: { getPath: () => userData } };
+  if (request === 'electron') return electronMock;
   return realLoad.call(this, request, ...rest);
 };
 
@@ -46,6 +51,25 @@ assert.strictEqual(store.getToday().remoteSeconds, 80, 'idle rollback only subtr
 assert.strictEqual(store.getToday().total, 120, 'idle rollback must not touch local totals');
 assert.strictEqual(store.getToday().remoteProviders.Parsec, 50);
 
+// Exercise the real tracker path as well: a foreground sample tagged by the
+// Windows watcher as remote must never reach addTime() or the local session.
+const { Tracker } = require('../src/main/tracker.js');
+const ticks = [];
+const tracker = new Tracker({
+  store,
+  getPaused: () => false,
+  getBrowserState: () => null,
+  onTick: (tick) => ticks.push(tick),
+});
+tracker.lastTs = Date.now() - 2000;
+tracker._onLine(JSON.stringify({ name: 'chrome', desc: '', remoteProvider: 'Parsec' }));
+assert.ok(store.getToday().remoteSeconds > 80, 'tracker routes Parsec samples to the remote bucket');
+assert.strictEqual(store.getToday().total, 120, 'tracker does not inflate local daily total');
+assert.strictEqual(tracker.getSessionInfo().seconds, 0, 'remote usage is not counted in the local session');
+assert.strictEqual(tracker.getStatus().remoteProvider, 'Parsec');
+assert.strictEqual(ticks[ticks.length - 1].remoteProvider, 'Parsec');
+
+tracker.stop();
 store.flush();
 fs.rmSync(userData, { recursive: true, force: true });
 console.log('remote-time: OK');
