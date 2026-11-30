@@ -262,7 +262,7 @@ class Tracker {
     this.lastTs = now;
 
     let counted = false;
-    if (appName && !paused && !isIdle && delta > 0) {
+    if ((appName || remoteProvider) && !paused && !isIdle && delta > 0) {
       const dayKey = this.store.dateKey(new Date(now));
       const hour = new Date(now).getHours();
       const isStudy = !!settings.studyMode;
