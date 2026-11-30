@@ -45,7 +45,8 @@ class TimeBudget {
 
   // Call this whenever usage might have changed (tracker tick, after logging a
   // habit). Locks/unlocks/updates the on-screen state as needed.
-  check() {
+  check(options = {}) {
+    const unlockReason = options.unlockReason || 'budget_cleared';
     const settings = this._getSettings() || {};
     if (settings.studyMode || settings.notMe || !settings.tracking) {
       this._clearWarning();
@@ -68,7 +69,7 @@ class TimeBudget {
     const over = status.usedSeconds > status.budgetSeconds;
 
     if (this._locked) {
-      if (!over) { this._unlock('budget_cleared'); return; }
+      if (!over) { this._unlock(unlockReason); return; }
       this._updateLock(this._state(status));
       return;
     }
@@ -138,7 +139,7 @@ class TimeBudget {
   withdrawFromVaultAndCheck(seconds) {
     if (!this._locked) return this.getLockState();
     this._store.withdrawFromVault(seconds);
-    this.check();
+    this.check({ unlockReason: 'vault_withdrawal' });
     return this.getLockState();
   }
 
