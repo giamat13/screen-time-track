@@ -45,7 +45,7 @@ class TimeBudget {
 
   // Call this whenever usage might have changed (tracker tick, after logging a
   // habit). Locks/unlocks/updates the on-screen state as needed.
-  check(options = {}) {
+  check() {
     const settings = this._getSettings() || {};
     if (settings.studyMode || settings.notMe || !settings.tracking) {
       this._clearWarning();
@@ -68,7 +68,7 @@ class TimeBudget {
     const over = status.usedSeconds > status.budgetSeconds;
 
     if (this._locked) {
-      if (!over) { this._unlock(options.unlockReason || 'budget_cleared'); return; }
+      if (!over) { this._unlock('budget_cleared'); return; }
       this._updateLock(this._state(status));
       return;
     }
@@ -138,8 +138,7 @@ class TimeBudget {
   withdrawFromVaultAndCheck(seconds) {
     if (!this._locked) return this.getLockState();
     this._store.withdrawFromVault(seconds);
-    // Vault time was already earned earlier; it is a transfer, not a new reward.
-    this.check({ unlockReason: 'vault_withdrawal' });
+    this.check();
     return this.getLockState();
   }
 

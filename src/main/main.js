@@ -859,8 +859,10 @@ function setupIpc() {
       return result;
     },
     withdrawFromVault: (seconds) => {
-      const result = store.withdrawFromVault(seconds);
-      if (timeBudget) timeBudget.check();
+      const result = timeBudget && timeBudget.isLocked()
+        ? timeBudget.withdrawFromVaultAndCheck(seconds)
+        : store.withdrawFromVault(seconds);
+      if (timeBudget && !timeBudget.isLocked()) timeBudget.check();
       return result;
     },
     depositToVault: (seconds) => {
@@ -956,12 +958,10 @@ function setupIpc() {
   ipcMain.handle('vault:getStatus', () => store.getVaultStatus());
   ipcMain.handle('vault:deposit', (_e, seconds) => store.depositToVault(seconds));
   ipcMain.handle('vault:withdraw', (_e, seconds) => {
-    const before = store.getVaultStatus().seconds;
-    const result = store.withdrawFromVault(seconds);
-    const after = store.getVaultStatus().seconds;
-    const addedMinutes = Math.max(0, before - after) / 60;
-    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
-    if (timeBudget) timeBudget.check();
+    const result = timeBudget && timeBudget.isLocked()
+      ? timeBudget.withdrawFromVaultAndCheck(seconds)
+      : store.withdrawFromVault(seconds);
+    if (timeBudget && !timeBudget.isLocked()) timeBudget.check();
     return result;
   });
   ipcMain.handle('streaks:get', () => store.getStreaks());
