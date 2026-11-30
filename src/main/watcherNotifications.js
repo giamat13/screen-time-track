@@ -25,10 +25,12 @@ function formatMinutes(minutes) {
   return `${value} דקות`;
 }
 
-function timeAddedMessage(subject, minutes) {
+function timeAddedMessage(subject, minutes, target = 'budget') {
   const amount = formatMinutes(minutes);
   if (!amount) return null;
-  return `⏱ ${subject || 'פעולה'} הוסיפה ${amount} לתקציב זמן המסך.`;
+  return target === 'break'
+    ? `⏱ ${subject || 'פעולה'} הורידה ${amount} מנעילת ההפסקה.`
+    : `⏱ ${subject || 'פעולה'} הוסיפה ${amount} לתקציב זמן המסך.`;
 }
 
 function computerUnlockedMessage(system, reason) {
