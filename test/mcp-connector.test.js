@@ -19,6 +19,7 @@ store.load();
 const mcp = require('../src/main/mcpServer.js');
 
 const calls = [];
+const watcherActions = [];
 const forestStub = { start: () => ({ ok: true }), pause: () => ({ ok: true }), resume: () => ({ ok: true }), finish: () => ({ ok: true }), giveup: () => ({ ok: true }) };
 mcp.start({
   getState: () => ({ tracking: true, paused: false, locked: false, currentApp: 'Code' }),
@@ -26,6 +27,10 @@ mcp.start({
   computeDashboard: () => ({ rangeStart: null, rangeEnd: null, total: 0, dailyAvg: 0, mostUsed: '—', topApplications: [], trend: { pct: 0 } }),
   applySettings: (p) => store.setSettings(p),
   setTracking: (on) => store.setSettings({ tracking: on }),
+  setGlobalLimit: (seconds) => { watcherActions.push('setGlobalLimit'); return store.setGlobalLimit(seconds); },
+  withdrawFromVault: (seconds) => { watcherActions.push('withdrawFromVault'); return store.withdrawFromVault(seconds); },
+  depositToVault: (seconds) => { watcherActions.push('depositToVault'); return store.depositToVault(seconds); },
+  logHabit: (id, amount, when) => { watcherActions.push('logHabit'); return store.logHabit(id, amount, when); },
   forceBreak: () => calls.push('forceBreak'),
   resetSession: () => calls.push('reset'),
   forest: () => forestStub,
@@ -52,7 +57,7 @@ mcp.start({
   const res = await client.listResources();
   assert.ok(res.resources.some((r) => r.uri.startsWith('ui://')), 'card resource listed');
 
-  await client.callTool({ name: 'add_habit', arguments: { name: 'Seed', target: 2 } });
+  await client.callTool({ name: 'add_habit', arguments: { name: 'Seed', target: 2, timeReward: 5 } });
   const habitId = store.getHabits()[0] && store.getHabits()[0].id;
   let reminderId, taskId;
   const plan = {
@@ -77,7 +82,13 @@ mcp.start({
     return r;
   };
   for (const [name, args] of Object.entries(plan)) await run(name, args);
+  await run('vault_move', { direction: 'withdraw', minutes: 1 });
   reminderId = store.getReminders()[0].id;
+  assert.deepStrictEqual(
+    watcherActions.sort(),
+    ['depositToVault', 'logHabit', 'setGlobalLimit', 'withdrawFromVault'].sort(),
+    'MCP time-increase tools must go through the main-process watcher notification callbacks'
+  );
   taskId = store.getForestData().tasks[0].id;
   await run('forest_tasks', { action: 'toggle', id: taskId });
   await run('delete_reminder', { id: reminderId });
