@@ -15,6 +15,13 @@ function settingChangeMessages(before = {}, after = {}) {
       ? `🟢 ${label} הופעל.`
       : `🔴 ${label} כובה.`);
   }
+  const oldBudgetLock = !!(before.timeBudget && before.timeBudget.enabled);
+  const newBudgetLock = !!(after.timeBudget && after.timeBudget.enabled);
+  if (oldBudgetLock !== newBudgetLock) {
+    messages.push(newBudgetLock
+      ? '🟢 נעילת תקציב זמן המסך הופעלה.'
+      : '🔴 נעילת תקציב זמן המסך כובתה.');
+  }
   return messages;
 }
 
