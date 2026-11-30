@@ -80,10 +80,18 @@ function Get-RemoteProvider {
       if (-not (Test-Path -LiteralPath $logPath)) { continue }
       $item = Get-Item -LiteralPath $logPath
       if (((Get-Date) - $item.LastWriteTime).TotalSeconds -gt 15) { continue }
-      $tail = Get-Content -LiteralPath $logPath -Tail 120 -ErrorAction Stop
-      if ($tail | Where-Object { $_ -match 'FPS:\s*[0-9]+(?:\.[0-9]+)?\s*/' } | Select-Object -Last 1) {
-        return 'Parsec'
+      $tail = @(Get-Content -LiteralPath $logPath -Tail 120 -ErrorAction Stop)
+      $lastFps = -1
+      $lastEnd = -1
+      for ($i = 0; $i -lt $tail.Count; $i++) {
+        if ($tail[$i] -match 'FPS:\s*[0-9]+(?:\.[0-9]+)?\s*/') { $lastFps = $i }
+        if ($tail[$i] -match '(?i)client.*(disconnected|exited)|Client Exit Status received|Shutdown with') {
+          $lastEnd = $i
+        }
       }
+      # A fresh FPS record only counts when it comes after the latest end /
+      # disconnect marker in the same log tail.
+      if ($lastFps -gt $lastEnd) { return 'Parsec' }
     } catch { }
   }
   return $null
