@@ -361,6 +361,12 @@ class BreakReminder {
   }
 
   _tickBeep() {
+    const settings = this._getSettings() || {};
+    if (settings.studyMode || settings.notMe || !settings.tracking) {
+      this._stopBeeping();
+      this._remainingMs = null; this._lastTickAt = null; this._awayAt = null;
+      return;
+    }
     if (this._beepUntilAt !== null && Date.now() >= this._beepUntilAt) {
       const cb = this._beepOnTimeout;
       this._beepOnTimeout = null;
@@ -407,7 +413,8 @@ class BreakReminder {
   }
 
   _startBeeping({ phase, allowApprove, timeoutMs, onTimeout }) {
-    if (this._studyModeEnabled()) {
+    const settings = this._getSettings() || {};
+    if (this._studyModeEnabled() || settings.notMe || !settings.tracking) {
       this._stopBeeping();
       this._mode = 'idle';
       this._remainingMs = null; this._lastTickAt = null; this._awayAt = null;
@@ -458,7 +465,8 @@ class BreakReminder {
   //   'break'         — the real break; approve (min-lock) + debug buttons.
   //   'approve-short' — brief "get up and check" lock after pressing approve.
   _lock(mode) {
-    if (this._studyModeEnabled()) {
+    const settings = this._getSettings() || {};
+    if (this._studyModeEnabled() || settings.notMe || !settings.tracking) {
       this._stopBeeping();
       this._mode = 'idle';
       this._remainingMs = null; this._lastTickAt = null; this._awayAt = null;
