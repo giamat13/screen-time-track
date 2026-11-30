@@ -25,7 +25,10 @@ mcp.start({
   getState: () => ({ tracking: true, paused: false, locked: false, currentApp: 'Code' }),
   breakStatus: () => ({ isBeeping: false, isLocked: false, nextCheckAt: null }),
   computeDashboard: () => ({ rangeStart: null, rangeEnd: null, total: 0, dailyAvg: 0, mostUsed: '—', topApplications: [], trend: { pct: 0 } }),
-  applySettings: (p) => store.setSettings(p),
+  applySettings: (p) => {
+    if (Object.prototype.hasOwnProperty.call(p, 'notMe')) watcherActions.push(p.notMe ? 'notMeOn' : 'notMeOff');
+    return store.setSettings(p);
+  },
   setTracking: (on) => store.setSettings({ tracking: on }),
   setGlobalLimit: (seconds) => { watcherActions.push('setGlobalLimit'); return store.setGlobalLimit(seconds); },
   withdrawFromVault: (seconds) => { watcherActions.push('withdrawFromVault'); return store.withdrawFromVault(seconds); },
@@ -86,7 +89,7 @@ mcp.start({
   reminderId = store.getReminders()[0].id;
   assert.deepStrictEqual(
     watcherActions.sort(),
-    ['depositToVault', 'logHabit', 'setGlobalLimit', 'withdrawFromVault'].sort(),
+    ['depositToVault', 'logHabit', 'notMeOff', 'notMeOn', 'setGlobalLimit', 'withdrawFromVault'].sort(),
     'MCP time-increase tools must go through the main-process watcher notification callbacks'
   );
   taskId = store.getForestData().tasks[0].id;
