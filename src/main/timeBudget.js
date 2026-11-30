@@ -47,9 +47,11 @@ class TimeBudget {
   // habit). Locks/unlocks/updates the on-screen state as needed.
   check() {
     const settings = this._getSettings() || {};
-    if (settings.studyMode || settings.notMe) {
+    if (settings.studyMode || settings.notMe || !settings.tracking) {
       this._clearWarning();
-      if (this._locked) this._unlock(settings.studyMode ? 'study_mode_enabled' : 'not_me_enabled');
+      const reason = settings.studyMode ? 'study_mode_enabled'
+        : settings.notMe ? 'not_me_enabled' : 'tracking_disabled';
+      if (this._locked) this._unlock(reason);
       return;
     }
     if (!this._cfg().enabled) {
