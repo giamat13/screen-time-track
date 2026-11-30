@@ -317,9 +317,9 @@ class BreakReminder {
     const s = this._brk();
     const mins = int(s.breakLockMinutes, 5);
     const reasonText = (reason || '').trim();
-    const safeReason = reasonText && !/[א-ת]/.test(reasonText)
+    const safeReason = reasonText && !/[^\\x00-\\x7F]/.test(reasonText)
       ? `Reason: ${reasonText}`
-      : reasonText ? 'A reason was provided in Hebrew.' : 'No reason was provided.';
+      : reasonText ? 'A reason was provided in another language.' : 'No reason was provided.';
     this._sendTelegram(
       `🎮 "Approve me to keep playing" was just pressed on Screen Time.\n` +
       `${safeReason}\n` +
