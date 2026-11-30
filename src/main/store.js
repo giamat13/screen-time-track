@@ -37,7 +37,7 @@ function defaults() {
   return {
     version: 1,
     installedAt: new Date().toISOString(),
-    days: {}, // 'YYYY-MM-DD' -> { apps: { name: seconds }, total, firstSeen, lastSeen }
+    days: {}, // 'YYYY-MM-DD' -> local usage plus separately tracked remote-session time
     goals: {}, // { appName: targetSeconds }
     globalLimit: 0, // total daily screen-time cap across all apps (seconds); 0 = off
     goalsSnapshots: [], // [{ effectiveDate: 'YYYY-MM-DD', goals: {...}, globalLimit: N }]
@@ -585,6 +585,7 @@ function ensureDay(key) {
     const carried = unused - toVault;
     data.days[key] = {
       apps: {}, total: 0, firstSeen: now, lastSeen: now, hours: new Array(24).fill(0), studyApps: {}, study: 0,
+      remoteSeconds: 0, remoteProviders: {}, remoteHours: new Array(24).fill(0),
       vaultDeposited: 0, vaultWithdrawn: 0,
     };
     data.budgetRollover = { forDate: key, seconds: carried };
@@ -605,6 +606,9 @@ function ensureDay(key) {
   if (typeof data.days[key].study !== 'number') data.days[key].study = 0;
   if (typeof data.days[key].vaultDeposited !== 'number') data.days[key].vaultDeposited = 0;
   if (typeof data.days[key].vaultWithdrawn !== 'number') data.days[key].vaultWithdrawn = 0;
+  if (typeof data.days[key].remoteSeconds !== 'number') data.days[key].remoteSeconds = 0;
+  if (!data.days[key].remoteProviders || typeof data.days[key].remoteProviders !== 'object') data.days[key].remoteProviders = {};
+  if (!Array.isArray(data.days[key].remoteHours)) data.days[key].remoteHours = new Array(24).fill(0);
   return data.days[key];
 }
 
@@ -629,6 +633,46 @@ function addTime(appName, seconds, isStudy = false) {
 // Writes a bare day record if the day is missing — deliberately not ensureDay(),
 // whose rollover/vault bookkeeping must only run for the real "today".
 // `apps`: Map<appName, seconds>. Returns seconds added (0 if skipped).
+// Remote sessions are tracked independently: they are visible in the daily remote
+// total, but never inflate local screen time, goals, streaks, or the time budget.
+function addRemoteTime(provider, seconds, at = new Date()) {
+  seconds = Number(seconds) || 0;
+  if (!provider || seconds <= 0) return;
+  const when = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(when.getTime())) return;
+  const day = ensureDay(dateKey(when));
+  const amount = seconds;
+  const name = String(provider).slice(0, 80);
+  day.remoteSeconds += amount;
+  day.remoteProviders[name] = (day.remoteProviders[name] || 0) + amount;
+  day.remoteHours[when.getHours()] = (day.remoteHours[when.getHours()] || 0) + amount;
+  day.lastSeen = when.toISOString();
+  scheduleSave();
+}
+
+// Reverse a recently counted remote interval when the tracker later discovers
+// that the interval was actually idle. Remote time has its own buckets, so this
+// must not subtract from local app totals or the local hourly chart.
+function subtractRemoteTime(dayKey, provider, seconds, hour) {
+  seconds = Math.max(0, Number(seconds) || 0);
+  if (!provider || seconds <= 0) return;
+  const day = data.days[dayKey];
+  if (!day) return;
+  if (!day.remoteProviders || typeof day.remoteProviders !== 'object') day.remoteProviders = {};
+  if (!Array.isArray(day.remoteHours)) day.remoteHours = new Array(24).fill(0);
+  const key = String(provider).slice(0, 80);
+  const current = Math.max(0, Number(day.remoteProviders[key]) || 0);
+  const amount = Math.min(current, seconds);
+  if (amount <= 0) return;
+  day.remoteProviders[key] = Math.max(0, current - amount);
+  if (day.remoteProviders[key] <= 0) delete day.remoteProviders[key];
+  day.remoteSeconds = Math.max(0, (Number(day.remoteSeconds) || 0) - amount);
+  if (Number.isInteger(hour) && hour >= 0 && hour < 24) {
+    day.remoteHours[hour] = Math.max(0, (Number(day.remoteHours[hour]) || 0) - amount);
+  }
+  scheduleSave();
+}
+
 function importHour(hourDate, apps) {
   const key = dateKey(hourDate);
   if (key === dateKey() && hourDate.getHours() >= new Date().getHours()) return 0;
@@ -643,12 +687,17 @@ function importHour(hourDate, apps) {
     const iso = hourDate.toISOString();
     day = data.days[key] = {
       apps: {}, total: 0, firstSeen: iso, lastSeen: iso, hours: new Array(24).fill(0), studyApps: {}, study: 0,
+      remoteSeconds: 0, remoteProviders: {}, remoteHours: new Array(24).fill(0),
       vaultDeposited: 0, vaultWithdrawn: 0,
     };
   }
   if (!Array.isArray(day.hours)) day.hours = new Array(24).fill(0);
+  if (!Array.isArray(day.remoteHours)) day.remoteHours = new Array(24).fill(0);
   const h = hourDate.getHours();
-  if (day.hours[h] > 0) return 0;
+  // ActivityWatch cannot split an hour precisely. When Screen Time already
+  // has remote usage in that hour, skip importing the whole hour so remote
+  // desktop activity is never mislabeled as local usage.
+  if (day.hours[h] > 0 || day.remoteHours[h] > 0) return 0;
   let added = 0;
   for (const [name, sec] of apps) {
     const s = Math.round(sec);
@@ -760,21 +809,25 @@ function getToday() {
 // Aggregate a window of `days` days. `endOffset` shifts the window back in time:
 // 0 = window ends today, 7 = window ends 7 days ago, etc. (used by date navigation).
 function rangeData(days, endOffset = 0) {
-  const result = { apps: {}, total: 0, perDay: [], daysWithData: 0, hours: new Array(24).fill(0), studyApps: {}, study: 0 };
+  const result = { apps: {}, total: 0, remoteSeconds: 0, perDay: [], daysWithData: 0, hours: new Array(24).fill(0), studyApps: {}, study: 0 };
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i - endOffset);
     const key = dateKey(d);
     const day = data.days[key];
     const total = day ? day.total : 0;
-    result.perDay.push({ date: key, total });
-    if (day && day.total > 0) {
-      result.daysWithData++;
-      for (const [a, s] of Object.entries(day.apps)) result.apps[a] = (result.apps[a] || 0) + s;
-      if (Array.isArray(day.hours)) for (let h = 0; h < 24; h++) result.hours[h] += day.hours[h] || 0;
-      if (day.studyApps) for (const [a, s] of Object.entries(day.studyApps)) result.studyApps[a] = (result.studyApps[a] || 0) + s;
-      result.study += day.study || 0;
-      result.total += day.total;
+    const remoteSeconds = day ? (Number(day.remoteSeconds) || 0) : 0;
+    result.perDay.push({ date: key, total, remoteSeconds });
+    if (day) {
+      result.remoteSeconds += remoteSeconds;
+      if (day.total > 0) {
+        result.daysWithData++;
+        for (const [a, s] of Object.entries(day.apps)) result.apps[a] = (result.apps[a] || 0) + s;
+        if (Array.isArray(day.hours)) for (let h = 0; h < 24; h++) result.hours[h] += day.hours[h] || 0;
+        if (day.studyApps) for (const [a, s] of Object.entries(day.studyApps)) result.studyApps[a] = (result.studyApps[a] || 0) + s;
+        result.study += day.study || 0;
+        result.total += day.total;
+      }
     }
   }
   return result;
@@ -1856,6 +1909,8 @@ module.exports = {
   clearLockState,
   dateKey,
   addTime,
+  addRemoteTime,
+  subtractRemoteTime,
   importHour,
   subtractTime,
   debugSubtractToday,

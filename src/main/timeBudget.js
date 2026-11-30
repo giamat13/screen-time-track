@@ -23,7 +23,7 @@ const WARNING_MS = 60 * 1000;
 const URGENT_GRACE_MS = 30 * 60 * 1000;
 
 class TimeBudget {
-  constructor({ isDev, getSettings, store, showLock, updateLock, hideLock, notify, logger }) {
+  constructor({ isDev, getSettings, store, showLock, updateLock, hideLock, notify, onUnlock, logger }) {
     this._isDev = !!isDev;
     this._getSettings = getSettings;
     this._store = store;
@@ -31,6 +31,7 @@ class TimeBudget {
     this._updateLock = fn(updateLock);
     this._hideLock = fn(hideLock);
     this._notify = fn(notify);
+    this._onUnlock = fn(onUnlock);
     this._log = logger || { info() {}, warn() {}, error() {} };
     this._locked = false;
     this._releasedUntil = 0; // epoch ms; suppresses re-locking for RELEASE_GRACE_MS after a dev release
@@ -46,14 +47,16 @@ class TimeBudget {
   // habit). Locks/unlocks/updates the on-screen state as needed.
   check() {
     const settings = this._getSettings() || {};
-    if (settings.studyMode) {
+    if (settings.studyMode || settings.notMe || !settings.tracking) {
       this._clearWarning();
-      if (this._locked) this._unlock();
+      const reason = settings.studyMode ? 'study_mode_enabled'
+        : settings.notMe ? 'not_me_enabled' : 'tracking_disabled';
+      if (this._locked) this._unlock(reason);
       return;
     }
     if (!this._cfg().enabled) {
       this._clearWarning();
-      if (this._locked) this._unlock();
+      if (this._locked) this._unlock('budget_disabled');
       return;
     }
     if (Date.now() < this._releasedUntil) {
@@ -65,7 +68,7 @@ class TimeBudget {
     const over = status.usedSeconds > status.budgetSeconds;
 
     if (this._locked) {
-      if (!over) { this._unlock(); return; }
+      if (!over) { this._unlock('budget_cleared'); return; }
       this._updateLock(this._state(status));
       return;
     }
@@ -101,7 +104,7 @@ class TimeBudget {
   release() {
     if (!this._isDev) return this.getLockState();
     this._releasedUntil = Date.now() + RELEASE_GRACE_MS;
-    this._unlock();
+    this._unlock('dev_release');
     return { locked: false };
   }
 
@@ -112,7 +115,7 @@ class TimeBudget {
   urgentRelease() {
     this._releasedUntil = Date.now() + URGENT_GRACE_MS;
     this._log.warn('timeBudget.urgent_release', { graceMinutes: URGENT_GRACE_MS / 60000 });
-    this._unlock();
+    this._unlock('urgent_release');
     return { locked: false };
   }
 
@@ -139,10 +142,12 @@ class TimeBudget {
     return this.getLockState();
   }
 
-  _unlock() {
+  _unlock(reason = 'budget_cleared') {
+    const wasLocked = this._locked;
     this._locked = false;
     this._clearWarning();
     this._hideLock();
+    if (wasLocked) this._onUnlock(reason);
   }
 
   _state(status) {

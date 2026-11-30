@@ -173,13 +173,15 @@ function buildServer() {
 
   tool('set_global_limit', '⛔ Set daily limit', 'Total daily screen-time cap in minutes across all apps; 0 turns it off.',
     { minutes: z.number().min(0).max(1440) }, WRITE, async ({ minutes }) => {
-      store.setGlobalLimit(minutes * 60);
+      (ctx.setGlobalLimit || store.setGlobalLimit)(minutes * 60);
       return out(`Global limit: ${minutes ? minutes + ' min' : 'off'}`, { kind: 'detail', icon: '⛔', name: 'Daily limit', rows: [['Limit', minutes ? `${minutes} min` : 'off']] });
     });
 
   tool('vault_move', '🏦 Vault deposit/withdraw', "Move time between today's budget and the long-term vault.",
     { direction: z.enum(['deposit', 'withdraw']), minutes: z.number().min(1).max(1440) }, WRITE, async ({ direction, minutes }) => {
-      const r = direction === 'deposit' ? store.depositToVault(minutes * 60) : store.withdrawFromVault(minutes * 60);
+      const r = direction === 'deposit'
+        ? (ctx.depositToVault || store.depositToVault)(minutes * 60)
+        : (ctx.withdrawFromVault || store.withdrawFromVault)(minutes * 60);
       return out(`${direction} ${minutes} min: ${JSON.stringify(r)}`, { kind: 'detail', icon: '🏦', name: `Vault ${direction}`, rows: [['Result', JSON.stringify(r)], ['Vault now', fmt(store.getVaultStatus().seconds)]] });
     });
 
@@ -200,7 +202,7 @@ function buildServer() {
   });
   tool('log_habit', '📝 Log habit', 'Add progress to a habit (negative amount undoes today). Optional past date/time.',
     { id: z.string().min(1), amount: z.number().min(-1000).max(100000).default(1), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD'), time: z.string().regex(/^\d{2}:\d{2}$/).optional() }, WRITE, async ({ id, amount = 1, date, time }) => {
-      const r = store.logHabit(id, amount, date ? { date, time } : null);
+      const r = (ctx.logHabit || store.logHabit)(id, amount, date ? { date, time } : null);
       if (!r) return fail(`No habit with id ${id}. Use list_habits.`);
       return out(`Logged ${amount} to ${r.name}`, { kind: 'detail', icon: r.emoji, name: r.name, subtitle: `Logged ${amount}`, rows: [['target', r.target]] });
     });
@@ -225,8 +227,14 @@ function buildServer() {
   });
   tool('not_me', '🙋 "Not me" mode', 'Start or end a session where someone else uses the computer (their time is not counted).',
     { action: z.enum(['start', 'end']), name: z.string().max(40).optional() }, WRITE, async ({ action, name }) => {
-      if (action === 'start') { store.setSettings({ notMe: true }); const e = store.startOtherUser(name); return out(`Started for ${e.name}`, { kind: 'detail', icon: '🙋', name: 'Not-me started', rows: [['who', e.name]] }); }
-      store.setSettings({ notMe: false }); store.endOtherUser(); return out('Ended', { kind: 'detail', icon: '🙋', name: 'Not-me ended', rows: [] });
+      if (action === 'start') {
+        const e = store.startOtherUser(name);
+        ctx.applySettings({ notMe: true });
+        return out(`Started for ${e.name}`, { kind: 'detail', icon: '🙋', name: 'Not-me started', rows: [['who', e.name]] });
+      }
+      store.endOtherUser();
+      ctx.applySettings({ notMe: false });
+      return out('Ended', { kind: 'detail', icon: '🙋', name: 'Not-me ended', rows: [] });
     });
   tool('reset_session', '🔄 Reset session', 'Reset the current tracker session counter.', {}, WRITE, async () => {
     ctx.resetSession(); return out('Session reset', { kind: 'detail', icon: '🔄', name: 'Session reset', rows: [] });

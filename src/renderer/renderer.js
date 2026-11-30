@@ -208,6 +208,7 @@ async function loadDashboard() {
   $('#hero-time').innerHTML = fmtLong(budget ? budget.usedSeconds : d.total);
   renderHeroBudget(budget);
   setHeroStudy(d.studyTotal);
+  renderHeroRemote(d.remoteSeconds || 0);
 
   $('#s-apps').textContent = d.appsUsed;
   $('#s-most').textContent = d.mostUsed;
@@ -224,6 +225,8 @@ async function loadDashboard() {
   $('#sess-focus').textContent = st.session.focus + '%';
   $('#hero-current-app').textContent = st.currentApp || '—';
   $('#hero-call-badge').classList.toggle('hidden', !st.inCall);
+  $('#hero-remote-badge').classList.toggle('hidden', !st.remoteProvider);
+  if (st.remoteProvider) $('#hero-remote-badge').textContent = `🌐 ${st.remoteProvider}`;
 
   // trend
   $('#trend-today').textContent = fmtShort(d.trend.today);
@@ -258,6 +261,14 @@ function setHeroStudy(sec) {
   const show = dashFilter !== 'study' && sec > 0;
   $('#hero-study-line').classList.toggle('hidden', !show);
   if (show) $('#hero-study-time').textContent = fmtShort(sec);
+}
+
+// Remote desktop usage is a separate statistic and never joins the local hero
+// counter. It remains visible across dashboard ranges when remote time exists.
+function renderHeroRemote(sec) {
+  const show = Number(sec) > 0;
+  $('#hero-remote-line').classList.toggle('hidden', !show);
+  if (show) $('#hero-remote-time').textContent = fmtShort(sec);
 }
 
 function renderDonut(dist, total) {
@@ -1617,9 +1628,12 @@ api.onTick((p) => {
     $('#hero-time').innerHTML = fmtLong(budget ? budget.usedSeconds : p.todaySeconds);
     renderHeroBudget(budget);
     setHeroStudy(p.studySeconds || 0);
+    renderHeroRemote(p.remoteSeconds || 0);
   }
   $('#hero-current-app').textContent = p.currentApp || '—';
   $('#hero-call-badge').classList.toggle('hidden', !p.inCall);
+  $('#hero-remote-badge').classList.toggle('hidden', !p.remoteProvider);
+  if (p.remoteProvider) $('#hero-remote-badge').textContent = `🌐 ${p.remoteProvider}`;
   if (p.session) {
     $('#sess-apps').textContent = p.session.apps;
     $('#sess-focus').textContent = p.session.focus + '%';

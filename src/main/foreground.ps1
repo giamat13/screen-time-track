@@ -12,6 +12,7 @@ public class Fg {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
   [DllImport("user32.dll", SetLastError=true)] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
 }
 "@
 
@@ -41,6 +42,61 @@ function Test-MicInUse($path) {
   } catch { return $false }
 }
 
+# Detect an actual remote-control session, not merely an installed/running
+# service. Chrome Remote Desktop creates a per-session peer-connection process;
+# its daemon/network services can remain running while nobody is connected.
+# Parsec's host log emits stream FPS telemetry while a remote stream is active.
+function Get-RemoteProvider {
+  # Chrome Remote Desktop creates a peer-connection process for an active
+  # session; its always-on daemon/network processes are intentionally ignored.
+  try {
+    if (Get-Process -Name remoting_peer_connection, remoting_curtain -ErrorAction SilentlyContinue) {
+      return 'Chrome Remote Desktop'
+    }
+  } catch { }
+
+  # Compare the current PowerShell process' session with Windows' physical
+  # console session. This also detects RDP sessions that SM_REMOTESESSION alone
+  # can miss on newer Windows graphics configurations.
+  try {
+    $currentSession = (Get-Process -Id $PID -ErrorAction Stop).SessionId
+    $consoleSession = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name GlassSessionId -ErrorAction Stop).GlassSessionId
+    if ($null -ne $consoleSession -and $currentSession -ne [int]$consoleSession) {
+      return 'Windows Remote Desktop'
+    }
+    if ([Fg]::GetSystemMetrics(0x1000) -ne 0) { return 'Windows Remote Desktop' }
+  } catch { }
+
+  # Parsec service processes can be present even with no active viewer, so do
+  # not use parsecd.exe/pservice.exe alone. Require recent host stream telemetry.
+  $parsecLogs = @(
+    (Join-Path $env:APPDATA 'Parsec\log.txt'),
+    (Join-Path $env:APPDATA 'parsec3\app\logs\main.log'),
+    (Join-Path $env:PROGRAMDATA 'Parsec\log.txt'),
+    (Join-Path $env:PROGRAMDATA 'parsec3\app\logs\main.log')
+  )
+  foreach ($logPath in $parsecLogs) {
+    try {
+      if (-not (Test-Path -LiteralPath $logPath)) { continue }
+      $item = Get-Item -LiteralPath $logPath
+      if (((Get-Date) - $item.LastWriteTime).TotalSeconds -gt 15) { continue }
+      $tail = @(Get-Content -LiteralPath $logPath -Tail 120 -ErrorAction Stop)
+      $lastFps = -1
+      $lastEnd = -1
+      for ($i = 0; $i -lt $tail.Count; $i++) {
+        if ($tail[$i] -match 'FPS:\s*[0-9]+(?:\.[0-9]+)?\s*/') { $lastFps = $i }
+        if ($tail[$i] -match '(?i)client.*(disconnected|exited)|Client Exit Status received|Shutdown with') {
+          $lastEnd = $i
+        }
+      }
+      # A fresh FPS record only counts when it comes after the latest end /
+      # disconnect marker in the same log tail.
+      if ($lastFps -gt $lastEnd) { return 'Parsec' }
+    } catch { }
+  }
+  return $null
+}
+
 while ($true) {
   try {
     $h = [Fg]::GetForegroundWindow()
@@ -67,13 +123,15 @@ while ($true) {
       }
     }
 
+    $remoteProvider = Get-RemoteProvider
     $obj = [pscustomobject]@{
-      pid   = [int]$procId
-      name  = $name
-      desc  = $desc
-      title = $title
-      mic   = $mic
-      t     = (Get-Date).ToString('o')
+      pid            = [int]$procId
+      name           = $name
+      desc           = $desc
+      title          = $title
+      mic            = $mic
+      remoteProvider = $remoteProvider
+      t              = (Get-Date).ToString('o')
     }
     Write-Output ($obj | ConvertTo-Json -Compress)
     [Console]::Out.Flush()

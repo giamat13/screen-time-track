@@ -18,7 +18,7 @@ const AWAY_RESET_MS = 5 * 60 * 1000;  // away this long → the presence timer r
 // main.js owns the actual BrowserWindow and Telegram client and injects them
 // as callbacks, so this module stays free of Electron imports.
 class BreakReminder {
-  constructor({ isDev, getSettings, getInCall, powerMonitor, onPrompt, showLock, updateLock, hideLock, sendTelegram, notify, persistLock, clearLock, store, logger }) {
+  constructor({ isDev, getSettings, getInCall, powerMonitor, onPrompt, showLock, updateLock, hideLock, sendTelegram, notify, onUnlock, persistLock, clearLock, store, logger }) {
     // Injected rather than required, so this module keeps its "no Electron
     // imports" property (log.js needs app.getPath) and stays testable standalone.
     this._log = logger || { info() {}, warn() {}, error() {} };
@@ -32,6 +32,7 @@ class BreakReminder {
     this._hideLock = fn(hideLock);
     this._sendTelegram = fn(sendTelegram);   // (text) => void, pings the watchers
     this._notify = fn(notify);
+    this._onUnlock = fn(onUnlock);            // (reason, lockMode) => notify watchers
     this._persistLock = fn(persistLock);     // (state) => void, durably record an in-force break lock
     this._clearLock = fn(clearLock);         // () => void, erase the persisted break lock
     this._store = store;                     // habit read/log, for the lock screen's "I did a habit" action
@@ -181,7 +182,7 @@ class BreakReminder {
     this._approveSend(reason);           // ping watchers + arm escalation
     this._lockApproved = true;
     if (elapsed >= minMs) {
-      this._unlock();                    // already stood up long enough
+      this._unlock('approved');          // already stood up long enough
     } else {
       // shorten the countdown to the remaining seconds needed to reach the
       // minimum — without resetting it back up to the full minimum.
@@ -196,7 +197,7 @@ class BreakReminder {
   // trivially defeatable by anyone at the keyboard.
   release() {
     if (!this._isDev) return this.getLockState();
-    this._unlock();
+    this._unlock('dev_release');
     this._escalationArmed = false;
     return { locked: false };
   }
@@ -207,7 +208,7 @@ class BreakReminder {
   urgentRelease() {
     if (this._mode !== 'locked') return { locked: false };
     this._log.warn('breakReminder.urgent_release', { lockMode: this._lockMode });
-    this._unlock();
+    this._unlock('urgent_release');
     this._escalationArmed = false;
     return { locked: false };
   }
@@ -257,7 +258,7 @@ class BreakReminder {
       this._persistBreakLock(); // keep the persisted end time in sync (mirrors approveFromLock)
     }
     if (this._lockUntilAt !== null && Date.now() >= this._lockUntilAt) {
-      this._unlock();
+      this._unlock('habit_reward');
       return { locked: false };
     }
     return this.getLockState();
@@ -315,11 +316,14 @@ class BreakReminder {
   _approveSend(reason) {
     const s = this._brk();
     const mins = int(s.breakLockMinutes, 5);
-    const reasonText = (reason || '').trim() || '(no reason given)';
+    const reasonText = (reason || '').trim();
+    const safeReason = reasonText && !/[^\x00-\x7F]/.test(reasonText)
+      ? `Reason: ${reasonText}`
+      : reasonText ? 'A reason was provided in another language.' : 'No reason was provided.';
     this._sendTelegram(
       `🎮 "Approve me to keep playing" was just pressed on Screen Time.\n` +
-      `Reason: ${reasonText}\n` +
-      `Reply /cancel (or: no / אסור / לא / stop) if they should NOT keep playing.\n` +
+      `${safeReason}\n` +
+      `Reply /cancel (or: no / stop) if they should NOT keep playing.\n` +
       `The sooner you reply, the harder it locks back.`
     );
     this._approveSentAt = Date.now();
@@ -346,15 +350,28 @@ class BreakReminder {
   }
 
   _tickLock() {
+    const settings = this._getSettings() || {};
+    if (settings.studyMode || settings.notMe || !settings.tracking) {
+      const reason = settings.studyMode ? 'study_mode_enabled'
+        : settings.notMe ? 'not_me_enabled' : 'tracking_disabled';
+      this._unlock(reason);
+      return;
+    }
     const now = Date.now();
     if (this._lockUntilAt !== null && now >= this._lockUntilAt) {
-      this._unlock();
+      this._unlock('timer');
       return;
     }
     this._updateLock(this.getLockState());
   }
 
   _tickBeep() {
+    const settings = this._getSettings() || {};
+    if (settings.studyMode || settings.notMe || !settings.tracking) {
+      this._stopBeeping();
+      this._remainingMs = null; this._lastTickAt = null; this._awayAt = null;
+      return;
+    }
     if (this._beepUntilAt !== null && Date.now() >= this._beepUntilAt) {
       const cb = this._beepOnTimeout;
       this._beepOnTimeout = null;
@@ -369,7 +386,7 @@ class BreakReminder {
   _tickPresence() {
     const settings = this._getSettings() || {};
     const s = settings.breakReminder || {};
-    if (!s.enabled || this._studyModeEnabled()) {
+    if (!s.enabled || !settings.tracking || settings.notMe || this._studyModeEnabled()) {
       this._remainingMs = null; this._lastTickAt = null; this._awayAt = null;
       return;
     }
@@ -401,7 +418,8 @@ class BreakReminder {
   }
 
   _startBeeping({ phase, allowApprove, timeoutMs, onTimeout }) {
-    if (this._studyModeEnabled()) {
+    const settings = this._getSettings() || {};
+    if (this._studyModeEnabled() || settings.notMe || !settings.tracking) {
       this._stopBeeping();
       this._mode = 'idle';
       this._remainingMs = null; this._lastTickAt = null; this._awayAt = null;
@@ -452,7 +470,8 @@ class BreakReminder {
   //   'break'         — the real break; approve (min-lock) + debug buttons.
   //   'approve-short' — brief "get up and check" lock after pressing approve.
   _lock(mode) {
-    if (this._studyModeEnabled()) {
+    const settings = this._getSettings() || {};
+    if (this._studyModeEnabled() || settings.notMe || !settings.tracking) {
       this._stopBeeping();
       this._mode = 'idle';
       this._remainingMs = null; this._lastTickAt = null; this._awayAt = null;
@@ -499,15 +518,19 @@ class BreakReminder {
     this._persistLock({ mode: 'break', lockUntilAt: this._lockUntilAt });
   }
 
-  _unlock() {
+  _unlock(reason = 'timer') {
+    const wasLocked = this._mode === 'locked';
+    const lockMode = this._lockMode;
     this._log.info('break.unlock', {
-      wasMode: this._lockMode,
+      wasMode: lockMode,
+      reason,
       heldSec: this._lockStartAt ? Math.round((Date.now() - this._lockStartAt) / 1000) : null,
       earlyByMs: this._lockUntilAt ? this._lockUntilAt - Date.now() : null,
       approved: this._lockApproved,
     });
     this._clearLock();
     this._hideLock();
+    if (wasLocked) this._onUnlock(reason, lockMode);
     this._mode = 'idle';
     this._lockMode = null;
     this._lockStartAt = null;

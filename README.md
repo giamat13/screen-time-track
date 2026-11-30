@@ -14,6 +14,8 @@ on a polished dashboard. It runs in the system tray 24/7 and can start automatic
 - **App Blocking** — apps on your block list are closed automatically when launched.
 - **Runs in the background** — closing the window minimizes to the tray; tracking keeps going.
 - **Start at login** — toggle in Settings (registers the app to launch hidden on sign-in).
+- **Remote sessions** — Parsec, Chrome Remote Desktop, and Windows Remote Desktop usage is tracked in a separate daily total, outside local app totals and daily limits.
+- **Telegram watcher alerts** — watchers are notified when Study Mode, Not Me, or tracking is turned on or off, when the computer unlocks, and when an action adds screen time.
 
 ## How it works
 
@@ -21,7 +23,8 @@ on a polished dashboard. It runs in the system tray 24/7 and can start automatic
   window's process every couple of seconds using the Win32 `GetForegroundWindow` API — so there
   are **no native modules to compile**.
 - Electron's `powerMonitor.getSystemIdleTime()` provides idle detection.
-- Usage is aggregated per day per app into a JSON file in your user-data folder.
+- Local usage is aggregated per day per app. Remote desktop usage uses separate per-provider and hourly buckets, so it does not inflate the regular local screen-time total or the daily time budget.
+- Watcher alerts use the configured Telegram bot and watcher list; event alerts are sent only while Telegram notifications are enabled.
 
 ## Run it
 

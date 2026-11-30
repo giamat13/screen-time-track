@@ -62,6 +62,7 @@ const activityWatch = require('./activityWatch');
 const { BreakReminder } = require('./breakReminder');
 const { TimeBudget } = require('./timeBudget');
 const { TelegramBot } = require('./telegram');
+const { settingChangeMessages, timeAddedMessage, computerUnlockedMessage } = require('./watcherNotifications');
 const taskmgrBlock = require('./taskmgrBlock');
 const { createForestEngine, SPECIES: FOREST_SPECIES, ACHIEVEMENTS: FOREST_ACHIEVEMENTS } = require('./forest');
 
@@ -384,6 +385,13 @@ function startBreakReminder() {
     updateLock: (state) => updateLock(state, 'break'),
     hideLock: () => hideLock('break'),
     sendTelegram: (text) => { if (telegram) telegram.sendToAll(text); },
+    onUnlock: (reason) => {
+      // The budget lock can outlive a break lock (and vice versa). Only announce
+      // that the computer opened when the other lock system is also clear.
+      if (reason !== 'urgent_release' && !(timeBudget && timeBudget.isLocked())) {
+        notifyWatchers(computerUnlockedMessage('break', reason));
+      }
+    },
     notify: (title, body) => { try { new Notification({ title, body }).show(); } catch (e) { /* headless */ } },
     persistLock: (state) => store.saveLockState(state),
     clearLock: () => store.clearLockState(),
@@ -408,12 +416,48 @@ function startTimeBudget() {
     showLock: (state) => showLock(state, 'budget'),
     updateLock: (state) => updateLock(state, 'budget'),
     hideLock: () => hideLock('budget'),
+    onUnlock: (reason) => {
+      if (reason !== 'urgent_release' && !(breakReminder && breakReminder.getStatus().isLocked)) {
+        notifyWatchers(computerUnlockedMessage('budget', reason));
+      }
+    },
     notify: (title, body) => { try { new Notification({ title, body }).show(); } catch (e) { /* headless */ } },
   });
 }
 
 function telegramEnabled() {
   return !!((store.getSettings().breakReminder || {}).telegram || {}).enabled;
+}
+
+// All event notifications pass through one gate: the bot must be configured
+// and watcher alerts enabled. Delivery failures are logged, never thrown into
+// the tracking/lock state machines.
+function notifyWatchers(message) {
+  if (!message || !telegram || !telegramEnabled()) return Promise.resolve({ ok: false, error: 'Telegram alerts disabled' });
+  return telegram.sendToAll(message).then((result) => {
+    if (!result || !result.ok) log.warn('telegram.event_delivery_failed', { error: result && result.error });
+    return result;
+  }).catch((err) => {
+    log.warn('telegram.event_delivery_failed', { error: err && err.message });
+    return { ok: false, error: (err && err.message) || 'send failed' };
+  });
+}
+
+function notifySettingChanges(before, after) {
+  for (const message of settingChangeMessages(before, after)) notifyWatchers(message);
+}
+
+function notifyHabitTimeReward(habit, amount, when, target = 'budget') {
+  if (!habit || !(Number(habit.timeReward) > 0) || !(Number(amount) > 0)) return 0;
+  const entryDate = when && when.date ? String(when.date) : store.dateKey();
+  if (entryDate !== store.dateKey()) return 0; // backdated entries do not add to today's allowance
+  const normalizedAmount = Math.round(Number(amount) * 100) / 100;
+  const minutes = store.timeRewardMinutesFor(habit, normalizedAmount);
+  if (minutes > 0) {
+    const message = timeAddedMessage('Habit reward', minutes, target);
+    if (message) notifyWatchers(message);
+  }
+  return minutes;
 }
 
 function startTelegram() {
@@ -469,8 +513,8 @@ function maybeSendTelegramIntro() {
   const intro =
     '👋 You were added as a Screen Time watcher.\n\n' +
     'When this person presses "approve me to keep playing", you\'ll get a message here. ' +
-    'If they should NOT keep playing, reply /cancel — or a keyword like "no", "stop", ' +
-    '"אסור", "לא". The faster you reply, the harder it locks their computer back.\n\n' +
+    'If they should NOT keep playing, reply /cancel — or a keyword like "no" or "stop". ' +
+    'The faster you reply, the harder it locks their computer back.\n\n' +
     'You can also send /lock at any time to make them take a break now.';
   telegram.sendToAll(intro).then((r) => {
     if (r && r.ok) store.setSettings({ breakReminder: { telegram: { introSent: true } } });
@@ -637,7 +681,9 @@ function startForest() {
 }
 
 function setTracking(on) {
-  store.setSettings({ tracking: !!on });
+  const before = store.getSettings();
+  const after = store.setSettings({ tracking: !!on });
+  notifySettingChanges(before, after);
   refreshTrayMenu();
   if (win && !win.isDestroyed()) win.webContents.send('tracking-changed', { tracking: !!on });
 }
@@ -755,6 +801,7 @@ function computeDashboard(range, offset = 0, filter = 'all') {
     hours: agg.hours,
     dayOfWeek: store.dayOfWeekStats(30),
     trendAnalysis: store.trendAnalysis(),
+    remoteSeconds: Math.round(agg.remoteSeconds || 0),
     trend: { today: todayTotal, yesterday: yesterdayTotal, pct: trendPct }
   };
 }
@@ -773,7 +820,13 @@ function setupIpc() {
   ipcMain.handle('settings:set', (_e, partial) => applySettings(partial));
   function applySettings(partial) {
     const before = store.getSettings();
+    const budgetBefore = store.getTimeBudgetStatus().budgetSeconds;
     const next = store.setSettings(partial);
+    notifySettingChanges(before, next);
+    const budgetAfter = store.getTimeBudgetStatus().budgetSeconds;
+    const addedMinutes = Math.max(0, budgetAfter - budgetBefore) / 60;
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Screen time budget settings', addedMinutes));
+    if (timeBudget) timeBudget.check();
     if (partial && typeof partial.autoLaunch === 'boolean' && partial.autoLaunch !== before.autoLaunch) {
       applyAutoLaunch(partial.autoLaunch);
     }
@@ -796,6 +849,36 @@ function setupIpc() {
     computeDashboard,
     applySettings,
     setTracking,
+    setGlobalLimit: (seconds) => {
+      const before = store.getTimeBudgetStatus().startSeconds;
+      const result = store.setGlobalLimit(seconds);
+      const after = store.getTimeBudgetStatus().startSeconds;
+      const addedMinutes = Math.max(0, after - before) / 60;
+      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Global screen time limit increase', addedMinutes));
+      if (timeBudget) timeBudget.check();
+      return result;
+    },
+    withdrawFromVault: (seconds) => {
+      const before = store.getVaultStatus().seconds;
+      const result = store.withdrawFromVault(seconds);
+      const after = store.getVaultStatus().seconds;
+      const addedMinutes = Math.max(0, before - after) / 60;
+      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
+      if (timeBudget) timeBudget.check();
+      return result;
+    },
+    depositToVault: (seconds) => {
+      const result = store.depositToVault(seconds);
+      if (timeBudget) timeBudget.check();
+      return result;
+    },
+    logHabit: (id, amount, when) => {
+      const habit = store.getHabits().find((h) => h.id === id);
+      const result = store.logHabit(id, amount, when);
+      if (result && habit) notifyHabitTimeReward(habit, amount, when);
+      if (timeBudget) timeBudget.check();
+      return result;
+    },
     forceBreak: () => { if (breakReminder) { breakReminder.forcePrompt(); presentBreakPromptIfRinging(); } },
     resetSession: () => tracker.resetSession(),
     forest: () => forest,
@@ -826,34 +909,69 @@ function setupIpc() {
   // "It's urgent" — unlocks whatever is holding the screen and tells the
   // watchers, so the escape hatch costs social capital instead of being silent.
   ipcMain.handle('lock:urgent', (_e, reason) => {
-    const what = breakReminder && breakReminder.getStatus().isLocked ? 'הפסקה'
-      : timeBudget && timeBudget.isLocked() ? 'נגמר זמן המסך' : 'נעילה';
-    const text = `🚨 שחרור חירום מנעילת "${what}"\nסיבה: ${String(reason || '').slice(0, 200) || '(לא נכתבה)'}`;
-    if (telegram) telegram.sendToAll(text).catch(() => {});
-    log.warn('lock.urgent_release', { what, reason: String(reason || '').slice(0, 200) });
-    if (breakReminder && breakReminder.getStatus().isLocked) breakReminder.urgentRelease();
-    if (timeBudget && timeBudget.isLocked()) timeBudget.urgentRelease();
+    const breakLocked = !!(breakReminder && breakReminder.getStatus().isLocked);
+    const budgetLocked = !!(timeBudget && timeBudget.isLocked());
+    if (!breakLocked && !budgetLocked) return { locked: false };
+    const what = breakLocked ? 'the break lock' : 'the screen time limit';
+    notifyWatchers(`🚨 Emergency unlock: ${what} was released.`);
+    log.warn('lock.urgent_release', { what });
+    if (breakLocked) breakReminder.urgentRelease();
+    if (budgetLocked) timeBudget.urgentRelease();
     return { locked: false };
   });
 
   ipcMain.handle('lock:logHabitForTime', (_e, habitId, amount) => {
-    if (breakReminder && breakReminder.getStatus().isLocked) return breakReminder.logHabitForTime(habitId, amount);
-    if (timeBudget && timeBudget.isLocked()) return timeBudget.logHabitAndCheck(habitId, amount);
-    return { locked: false };
+    const habit = store.getHabits().find((h) => h.id === habitId);
+    const loggedAmount = store.clampLogAmount(amount);
+    let result = { locked: false };
+    let target = 'budget';
+    let logged = false;
+    if (breakReminder && breakReminder.getStatus().isLocked) {
+      target = 'break';
+      result = breakReminder.logHabitForTime(habitId, loggedAmount);
+      logged = true;
+    } else if (timeBudget && timeBudget.isLocked()) {
+      result = timeBudget.logHabitAndCheck(habitId, loggedAmount);
+      logged = true;
+    }
+    if (logged && habit) notifyHabitTimeReward(habit, loggedAmount, null, target);
+    if (timeBudget) timeBudget.check();
+    return result;
   });
   ipcMain.handle('lock:vaultWithdraw', (_e, seconds) => {
-    if (timeBudget && timeBudget.isLocked()) return timeBudget.withdrawFromVaultAndCheck(seconds);
-    return { locked: false };
+    if (!timeBudget || !timeBudget.isLocked()) return { locked: false };
+    const before = store.getVaultStatus().seconds;
+    const result = timeBudget.withdrawFromVaultAndCheck(seconds);
+    const after = store.getVaultStatus().seconds;
+    const addedMinutes = Math.max(0, before - after) / 60;
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
+    return result;
   });
 
   ipcMain.handle('goals:get', () => store.getGoals());
   ipcMain.handle('goals:set', (_e, appName, targetSec) => store.setGoal(appName, targetSec));
   ipcMain.handle('limit:getGlobal', () => store.getGlobalLimit());
-  ipcMain.handle('limit:setGlobal', (_e, seconds) => store.setGlobalLimit(seconds));
+  ipcMain.handle('limit:setGlobal', (_e, seconds) => {
+    const before = store.getTimeBudgetStatus().startSeconds;
+    const result = store.setGlobalLimit(seconds);
+    const after = store.getTimeBudgetStatus().startSeconds;
+    const addedMinutes = Math.max(0, after - before) / 60;
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Global screen time limit increase', addedMinutes));
+    if (timeBudget) timeBudget.check();
+    return result;
+  });
   ipcMain.handle('timeBudget:getStatus', () => store.getTimeBudgetStatus());
   ipcMain.handle('vault:getStatus', () => store.getVaultStatus());
   ipcMain.handle('vault:deposit', (_e, seconds) => store.depositToVault(seconds));
-  ipcMain.handle('vault:withdraw', (_e, seconds) => store.withdrawFromVault(seconds));
+  ipcMain.handle('vault:withdraw', (_e, seconds) => {
+    const before = store.getVaultStatus().seconds;
+    const result = store.withdrawFromVault(seconds);
+    const after = store.getVaultStatus().seconds;
+    const addedMinutes = Math.max(0, before - after) / 60;
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
+    if (timeBudget) timeBudget.check();
+    return result;
+  });
   ipcMain.handle('streaks:get', () => store.getStreaks());
   ipcMain.handle('weekly:get', () => store.weeklyReport());
   ipcMain.handle('tracking:set', (_e, on) => { setTracking(on); return store.getSettings().tracking; });
@@ -862,12 +980,14 @@ function setupIpc() {
   ipcMain.handle('debug:subtractTime', (_e, seconds) => store.debugSubtractToday(seconds));
 
   ipcMain.handle('notme:start', (_e, name) => {
-    store.setSettings({ notMe: true });
-    return store.startOtherUser(name);
+    const session = store.startOtherUser(name);
+    applySettings({ notMe: true });
+    return session;
   });
   ipcMain.handle('notme:end', () => {
-    store.setSettings({ notMe: false });
-    return store.endOtherUser();
+    const session = store.endOtherUser();
+    applySettings({ notMe: false });
+    return session;
   });
   ipcMain.handle('notme:log', () => store.getOtherUsersLog());
 
@@ -897,7 +1017,13 @@ function setupIpc() {
   ipcMain.handle('habits:add', (_e, h) => store.addHabit(h));
   ipcMain.handle('habits:update', (_e, id, partial) => store.updateHabit(id, partial));
   ipcMain.handle('habits:delete', (_e, id) => store.deleteHabit(id));
-  ipcMain.handle('habits:log', (_e, id, amount, when) => store.logHabit(id, amount, when));
+  ipcMain.handle('habits:log', (_e, id, amount, when) => {
+    const habit = store.getHabits().find((h) => h.id === id);
+    const result = store.logHabit(id, amount, when);
+    if (result && habit) notifyHabitTimeReward(habit, amount, when);
+    if (timeBudget) timeBudget.check();
+    return result;
+  });
   ipcMain.handle('habits:pause', (_e, id, periods) => store.toggleHabitPause(id, periods));
   ipcMain.handle('debug:addHabitFreezers', (_e, id, count) => store.debugAddHabitFreezers(id, count));
 
