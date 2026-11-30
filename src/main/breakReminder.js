@@ -316,11 +316,14 @@ class BreakReminder {
   _approveSend(reason) {
     const s = this._brk();
     const mins = int(s.breakLockMinutes, 5);
-    const reasonText = (reason || '').trim() || '(no reason given)';
+    const reasonText = (reason || '').trim();
+    const safeReason = reasonText && !/[\\u0590-\\u05FF]/.test(reasonText)
+      ? `Reason: ${reasonText}`
+      : reasonText ? 'A reason was provided in Hebrew.' : 'No reason was provided.';
     this._sendTelegram(
-      `🎮 "Approve me to keep playing" was just pressed on Screen Time.\n` +
-      `Reason: ${reasonText}\n` +
-      `Reply /cancel (or: no / אסור / לא / stop) if they should NOT keep playing.\n` +
+      `🎮 "Approve me to keep playing" was just pressed on Screen Time.\\n` +
+      `${safeReason}\\n` +
+      `Reply /cancel (or: no / stop) if they should NOT keep playing.\\n` +
       `The sooner you reply, the harder it locks back.`
     );
     this._approveSentAt = Date.now();
