@@ -513,7 +513,7 @@ function maybeSendTelegramIntro() {
   const intro =
     '👋 You were added as a Screen Time watcher.\n\n' +
     'When this person presses "approve me to keep playing", you\'ll get a message here. ' +
-    'If they should NOT keep playing, reply /cancel — or a keyword like "no", "stop", ' +
+    'If they should NOT keep playing, reply /cancel — or a keyword like "no" or "stop". ' +
     'The faster you reply, the harder it locks their computer back.\n\n' +
     'You can also send /lock at any time to make them take a break now.';
   telegram.sendToAll(intro).then((r) => {
