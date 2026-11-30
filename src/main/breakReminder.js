@@ -197,7 +197,7 @@ class BreakReminder {
   // trivially defeatable by anyone at the keyboard.
   release() {
     if (!this._isDev) return this.getLockState();
-    this._unlock();
+    this._unlock('dev_release');
     this._escalationArmed = false;
     return { locked: false };
   }
