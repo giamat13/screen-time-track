@@ -129,6 +129,7 @@ class Tracker {
     this.lastTs = null;
     this.current = null;
     this.inCall = false;
+    this.remoteProvider = null;
     this.prevIdle = false;
     // Buffer of recently counted ticks, so that once idle detection actually
     // trips (it can only fire after `idleThreshold` seconds of no input have
@@ -235,6 +236,8 @@ class Tracker {
       isIdle = false;
     }
     const paused = this.getPaused();
+    const remoteProvider = typeof info.remoteProvider === 'string' && info.remoteProvider.trim()
+      ? info.remoteProvider.trim().slice(0, 80) : null;
 
     let delta = 0;
     if (this.lastTs) {
@@ -263,14 +266,22 @@ class Tracker {
       const dayKey = this.store.dateKey(new Date(now));
       const hour = new Date(now).getHours();
       const isStudy = !!settings.studyMode;
-      this.store.addTime(appName, delta, isStudy);
-      this.recentAdds.push({ ts: now, day: dayKey, hour, appName, delta, isStudy });
-      this.session.appSecs[appName] = (this.session.appSecs[appName] || 0) + delta;
-      this.session.seconds += delta;
+      if (remoteProvider) {
+        // Remote desktop usage gets its own daily bucket. It is deliberately
+        // excluded from local totals, study totals, goals, streaks and budgets.
+        this.store.addRemoteTime(remoteProvider, delta, new Date(now));
+        this.recentAdds.push({ ts: now, day: dayKey, hour, appName, delta, isStudy, remoteProvider });
+      } else {
+        this.store.addTime(appName, delta, isStudy);
+        this.recentAdds.push({ ts: now, day: dayKey, hour, appName, delta, isStudy });
+        this.session.appSecs[appName] = (this.session.appSecs[appName] || 0) + delta;
+        this.session.seconds += delta;
+      }
       counted = true;
     }
     this.current = appName;
     this.inCall = inCall;
+    this.remoteProvider = remoteProvider;
 
     // Idle detection only trips once `idleThreshold` (or `mediaIdleCap`) seconds
     // of no input have already passed, so the tail of that window was counted
@@ -290,6 +301,8 @@ class Tracker {
       paused,
       counted,
       inCall,
+      remoteProvider,
+      remoteSeconds: this.store.getToday().remoteSeconds || 0,
       todaySeconds: this.store.getToday().total,
       session: this.getSessionInfo()
     });
@@ -307,9 +320,13 @@ class Tracker {
     });
     let reverted = 0;
     for (const rec of toRevert) {
-      this.store.subtractTime(rec.day, rec.appName, rec.delta, rec.hour, rec.isStudy);
-      this.session.appSecs[rec.appName] = Math.max(0, (this.session.appSecs[rec.appName] || 0) - rec.delta);
-      this.session.seconds = Math.max(0, this.session.seconds - rec.delta);
+      if (rec.remoteProvider) {
+        this.store.subtractRemoteTime(rec.day, rec.remoteProvider, rec.delta, rec.hour);
+      } else {
+        this.store.subtractTime(rec.day, rec.appName, rec.delta, rec.hour, rec.isStudy);
+        this.session.appSecs[rec.appName] = Math.max(0, (this.session.appSecs[rec.appName] || 0) - rec.delta);
+        this.session.seconds = Math.max(0, this.session.seconds - rec.delta);
+      }
       reverted += rec.delta;
     }
     // The only code path that *removes* recorded time during normal operation. If
@@ -336,7 +353,7 @@ class Tracker {
   }
 
   getStatus() {
-    return { currentApp: this.current, inCall: !!this.inCall, session: this.getSessionInfo() };
+    return { currentApp: this.current, inCall: !!this.inCall, remoteProvider: this.remoteProvider, session: this.getSessionInfo() };
   }
 
   stop() {
