@@ -227,8 +227,14 @@ function buildServer() {
   });
   tool('not_me', '🙋 "Not me" mode', 'Start or end a session where someone else uses the computer (their time is not counted).',
     { action: z.enum(['start', 'end']), name: z.string().max(40).optional() }, WRITE, async ({ action, name }) => {
-      if (action === 'start') { store.setSettings({ notMe: true }); const e = store.startOtherUser(name); return out(`Started for ${e.name}`, { kind: 'detail', icon: '🙋', name: 'Not-me started', rows: [['who', e.name]] }); }
-      store.setSettings({ notMe: false }); store.endOtherUser(); return out('Ended', { kind: 'detail', icon: '🙋', name: 'Not-me ended', rows: [] });
+      if (action === 'start') {
+        const e = store.startOtherUser(name);
+        ctx.applySettings({ notMe: true });
+        return out(`Started for ${e.name}`, { kind: 'detail', icon: '🙋', name: 'Not-me started', rows: [['who', e.name]] });
+      }
+      store.endOtherUser();
+      ctx.applySettings({ notMe: false });
+      return out('Ended', { kind: 'detail', icon: '🙋', name: 'Not-me ended', rows: [] });
     });
   tool('reset_session', '🔄 Reset session', 'Reset the current tracker session counter.', {}, WRITE, async () => {
     ctx.resetSession(); return out('Session reset', { kind: 'detail', icon: '🔄', name: 'Session reset', rows: [] });
