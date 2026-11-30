@@ -454,7 +454,7 @@ function notifyHabitTimeReward(habit, amount, when, target = 'budget') {
   const normalizedAmount = Math.round(Number(amount) * 100) / 100;
   const minutes = store.timeRewardMinutesFor(habit, normalizedAmount);
   if (minutes > 0) {
-    const message = timeAddedMessage(`הרגל ${habit.name}`, minutes, target);
+    const message = timeAddedMessage('Habit reward', minutes, target);
     if (message) notifyWatchers(message);
   }
   return minutes;
@@ -514,7 +514,7 @@ function maybeSendTelegramIntro() {
     '👋 You were added as a Screen Time watcher.\n\n' +
     'When this person presses "approve me to keep playing", you\'ll get a message here. ' +
     'If they should NOT keep playing, reply /cancel — or a keyword like "no", "stop", ' +
-    '"אסור", "לא". The faster you reply, the harder it locks their computer back.\n\n' +
+    'The faster you reply, the harder it locks their computer back.\n\n' +
     'You can also send /lock at any time to make them take a break now.';
   telegram.sendToAll(intro).then((r) => {
     if (r && r.ok) store.setSettings({ breakReminder: { telegram: { introSent: true } } });
@@ -825,7 +825,7 @@ function setupIpc() {
     notifySettingChanges(before, next);
     const budgetAfter = store.getTimeBudgetStatus().budgetSeconds;
     const addedMinutes = Math.max(0, budgetAfter - budgetBefore) / 60;
-    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('שינוי בהגדרות התקציב', addedMinutes));
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Screen time budget settings', addedMinutes));
     if (timeBudget) timeBudget.check();
     if (partial && typeof partial.autoLaunch === 'boolean' && partial.autoLaunch !== before.autoLaunch) {
       applyAutoLaunch(partial.autoLaunch);
@@ -854,7 +854,7 @@ function setupIpc() {
       const result = store.setGlobalLimit(seconds);
       const after = store.getTimeBudgetStatus().startSeconds;
       const addedMinutes = Math.max(0, after - before) / 60;
-      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('הגדלת מגבלת זמן המסך', addedMinutes));
+      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Global screen time limit increase', addedMinutes));
       if (timeBudget) timeBudget.check();
       return result;
     },
@@ -863,7 +863,7 @@ function setupIpc() {
       const result = store.withdrawFromVault(seconds);
       const after = store.getVaultStatus().seconds;
       const addedMinutes = Math.max(0, before - after) / 60;
-      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('משיכת זמן מהכספת', addedMinutes));
+      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
       if (timeBudget) timeBudget.check();
       return result;
     },
@@ -912,9 +912,8 @@ function setupIpc() {
     const breakLocked = !!(breakReminder && breakReminder.getStatus().isLocked);
     const budgetLocked = !!(timeBudget && timeBudget.isLocked());
     if (!breakLocked && !budgetLocked) return { locked: false };
-    const what = breakLocked ? 'הפסקה' : 'נגמר זמן המסך';
-    const safeReason = String(reason || '').slice(0, 200) || '(לא נכתבה)';
-    notifyWatchers(`🚨 שחרור חירום מנעילת "${what}"\nסיבה: ${safeReason}`);
+    const what = breakLocked ? 'the break lock' : 'the screen time limit';
+    notifyWatchers(`🚨 Emergency unlock: ${what} was released.`);
     log.warn('lock.urgent_release', { what, reason: safeReason });
     if (breakLocked) breakReminder.urgentRelease();
     if (budgetLocked) timeBudget.urgentRelease();
@@ -945,7 +944,7 @@ function setupIpc() {
     const result = timeBudget.withdrawFromVaultAndCheck(seconds);
     const after = store.getVaultStatus().seconds;
     const addedMinutes = Math.max(0, before - after) / 60;
-    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('משיכת זמן מהכספת', addedMinutes));
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
     return result;
   });
 
@@ -957,7 +956,7 @@ function setupIpc() {
     const result = store.setGlobalLimit(seconds);
     const after = store.getTimeBudgetStatus().startSeconds;
     const addedMinutes = Math.max(0, after - before) / 60;
-    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('הגדלת מגבלת זמן המסך', addedMinutes));
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Global screen time limit increase', addedMinutes));
     if (timeBudget) timeBudget.check();
     return result;
   });
@@ -969,7 +968,7 @@ function setupIpc() {
     const result = store.withdrawFromVault(seconds);
     const after = store.getVaultStatus().seconds;
     const addedMinutes = Math.max(0, before - after) / 60;
-    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('משיכת זמן מהכספת', addedMinutes));
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
     if (timeBudget) timeBudget.check();
     return result;
   });
