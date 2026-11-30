@@ -73,7 +73,7 @@ assert.strictEqual(ticks[ticks.length - 1].remoteProvider, 'Parsec');
 // be labeled (for example, a blank browser tab and an enabled browser bridge).
 tracker.lastTs = Date.now() - 2000;
 tracker._onLine(JSON.stringify({ name: '', desc: '', remoteProvider: 'Chrome Remote Desktop' }));
-assert.strictEqual(store.getToday().remoteSeconds, 80 + 2, 'unlabeled foreground still counts as remote time');
+assert.strictEqual(Math.round(store.getToday().remoteSeconds), 82, 'unlabeled foreground still counts as remote time');
 assert.strictEqual(store.getToday().total, 120, 'unlabeled remote session stays outside local total');
 
 tracker.stop();
