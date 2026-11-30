@@ -1,0 +1,28 @@
+const assert = require('assert');
+const {
+  settingChangeMessages,
+  timeAddedMessage,
+  computerUnlockedMessage,
+} = require('../src/main/watcherNotifications');
+
+assert.deepStrictEqual(
+  settingChangeMessages(
+    { studyMode: false, notMe: false, tracking: true },
+    { studyMode: true, notMe: true, tracking: true }
+  ),
+  ['🟢 מצב לימוד הופעל.', '🟢 מצב "לא אני" הופעל.']
+);
+assert.deepStrictEqual(
+  settingChangeMessages(
+    { studyMode: true, notMe: true, tracking: true },
+    { studyMode: false, notMe: false, tracking: false }
+  ),
+  ['🔴 מצב לימוד כובה.', '🔴 מצב "לא אני" כובה.', '🔴 מעקב זמן המסך כובה.']
+);
+assert.deepStrictEqual(settingChangeMessages({ studyMode: false }, { studyMode: false }), []);
+assert.strictEqual(timeAddedMessage('הרגל קריאה', 15), '⏱ הרגל קריאה הוסיפה 15 דקות לתקציב זמן המסך.');
+assert.strictEqual(timeAddedMessage('כספת', 0), null);
+assert.ok(computerUnlockedMessage('break', 'timer').includes('הזמן הסתיים'));
+assert.ok(computerUnlockedMessage('budget', 'urgent_release').includes('שחרור חירום'));
+
+console.log('watcher-notifications: OK');
