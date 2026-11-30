@@ -385,7 +385,13 @@ function startBreakReminder() {
     updateLock: (state) => updateLock(state, 'break'),
     hideLock: () => hideLock('break'),
     sendTelegram: (text) => { if (telegram) telegram.sendToAll(text); },
-    onUnlock: (reason) => { if (reason !== 'urgent_release') notifyWatchers(computerUnlockedMessage('break', reason)); },
+    onUnlock: (reason) => {
+      // The budget lock can outlive a break lock (and vice versa). Only announce
+      // that the computer opened when the other lock system is also clear.
+      if (reason !== 'urgent_release' && !(timeBudget && timeBudget.isLocked())) {
+        notifyWatchers(computerUnlockedMessage('break', reason));
+      }
+    },
     notify: (title, body) => { try { new Notification({ title, body }).show(); } catch (e) { /* headless */ } },
     persistLock: (state) => store.saveLockState(state),
     clearLock: () => store.clearLockState(),
@@ -410,7 +416,11 @@ function startTimeBudget() {
     showLock: (state) => showLock(state, 'budget'),
     updateLock: (state) => updateLock(state, 'budget'),
     hideLock: () => hideLock('budget'),
-    onUnlock: (reason) => { if (reason !== 'urgent_release') notifyWatchers(computerUnlockedMessage('budget', reason)); },
+    onUnlock: (reason) => {
+      if (reason !== 'urgent_release' && !(breakReminder && breakReminder.getStatus().isLocked)) {
+        notifyWatchers(computerUnlockedMessage('budget', reason));
+      }
+    },
     notify: (title, body) => { try { new Notification({ title, body }).show(); } catch (e) { /* headless */ } },
   });
 }
