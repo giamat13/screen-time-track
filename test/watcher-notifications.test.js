@@ -6,7 +6,7 @@ const {
 } = require('../src/main/watcherNotifications');
 
 const englishOnly = (messages) => {
-  for (const message of messages) assert.doesNotMatch(message, /[\\u0590-\\u05FF]/);
+  for (const message of messages) assert.doesNotMatch(message, /[א-ת]/);
 };
 
 const studyAndNotMeEnabled = settingChangeMessages(
