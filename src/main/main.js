@@ -904,7 +904,15 @@ function setupIpc() {
   ipcMain.handle('goals:get', () => store.getGoals());
   ipcMain.handle('goals:set', (_e, appName, targetSec) => store.setGoal(appName, targetSec));
   ipcMain.handle('limit:getGlobal', () => store.getGlobalLimit());
-  ipcMain.handle('limit:setGlobal', (_e, seconds) => store.setGlobalLimit(seconds));
+  ipcMain.handle('limit:setGlobal', (_e, seconds) => {
+    const before = store.getTimeBudgetStatus().startSeconds;
+    const result = store.setGlobalLimit(seconds);
+    const after = store.getTimeBudgetStatus().startSeconds;
+    const addedMinutes = Math.max(0, after - before) / 60;
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('הגדלת מגבלת זמן המסך', addedMinutes));
+    if (timeBudget) timeBudget.check();
+    return result;
+  });
   ipcMain.handle('timeBudget:getStatus', () => store.getTimeBudgetStatus());
   ipcMain.handle('vault:getStatus', () => store.getVaultStatus());
   ipcMain.handle('vault:deposit', (_e, seconds) => store.depositToVault(seconds));
