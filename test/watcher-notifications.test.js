@@ -5,33 +5,51 @@ const {
   computerUnlockedMessage,
 } = require('../src/main/watcherNotifications');
 
-assert.deepStrictEqual(
-  settingChangeMessages(
-    { studyMode: false, notMe: false, tracking: true },
-    { studyMode: true, notMe: true, tracking: true }
-  ),
-  ['🟢 מצב לימוד הופעל.', '🟢 מצב "לא אני" הופעל.']
+const englishOnly = (messages) => {
+  for (const message of messages) assert.doesNotMatch(message, /[\\u0590-\\u05FF]/);
+};
+
+const studyAndNotMeEnabled = settingChangeMessages(
+  { studyMode: false, notMe: false, tracking: true },
+  { studyMode: true, notMe: true, tracking: true }
 );
-assert.deepStrictEqual(
-  settingChangeMessages(
-    { studyMode: true, notMe: true, tracking: true },
-    { studyMode: false, notMe: false, tracking: false }
-  ),
-  ['🔴 מצב לימוד כובה.', '🔴 מצב "לא אני" כובה.', '🔴 מעקב זמן המסך כובה.']
+assert.deepStrictEqual(studyAndNotMeEnabled, [
+  '🟢 Study Mode enabled.',
+  '🟢 Not Me mode enabled.',
+]);
+englishOnly(studyAndNotMeEnabled);
+
+const settingsDisabled = settingChangeMessages(
+  { studyMode: true, notMe: true, tracking: true },
+  { studyMode: false, notMe: false, tracking: false }
 );
+assert.deepStrictEqual(settingsDisabled, [
+  '🔴 Study Mode disabled.',
+  '🔴 Not Me mode disabled.',
+  '🔴 Screen time tracking disabled.',
+]);
+englishOnly(settingsDisabled);
+
 assert.deepStrictEqual(settingChangeMessages({ studyMode: false }, { studyMode: false }), []);
 assert.deepStrictEqual(
   settingChangeMessages({ timeBudget: { enabled: false } }, { timeBudget: { enabled: true } }),
-  ['🟢 נעילת תקציב זמן המסך הופעלה.']
+  ['🟢 Screen time limit lock enabled.']
 );
 assert.deepStrictEqual(
   settingChangeMessages({ timeBudget: { enabled: true } }, { timeBudget: { enabled: false } }),
-  ['🔴 נעילת תקציב זמן המסך כובתה.']
+  ['🔴 Screen time limit lock disabled.']
 );
-assert.strictEqual(timeAddedMessage('הרגל קריאה', 15), '⏱ הרגל קריאה הוסיפה 15 דקות לתקציב זמן המסך.');
-assert.strictEqual(timeAddedMessage('הרגל קריאה', 5, 'break'), '⏱ הרגל קריאה הורידה 5 דקות מנעילת ההפסקה.');
-assert.strictEqual(timeAddedMessage('כספת', 0), null);
-assert.ok(computerUnlockedMessage('break', 'timer').includes('הזמן הסתיים'));
-assert.ok(computerUnlockedMessage('budget', 'urgent_release').includes('שחרור חירום'));
+assert.strictEqual(timeAddedMessage('Reading habit reward', 15), '⏱ Reading habit reward added 15 minutes to the screen time budget.');
+assert.strictEqual(timeAddedMessage('Reading habit reward', 1), '⏱ Reading habit reward added 1 minute to the screen time budget.');
+assert.strictEqual(timeAddedMessage('Vault withdrawal', 5, 'break'), '⏱ Vault withdrawal reduced the break lock by 5 minutes.');
+assert.strictEqual(timeAddedMessage('Vault withdrawal', 0), null);
+
+const unlockMessages = [
+  computerUnlockedMessage('break', 'timer'),
+  computerUnlockedMessage('budget', 'urgent_release'),
+];
+assert.ok(unlockMessages[0].includes('the timer expired'));
+assert.ok(unlockMessages[1].includes('an emergency unlock was used'));
+englishOnly(unlockMessages);
 
 console.log('watcher-notifications: OK');
