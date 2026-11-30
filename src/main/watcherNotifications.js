@@ -45,6 +45,7 @@ function computerUnlockedMessage(system, reason) {
     habit_reward: 'בונוס מהרגל שפתח את המחשב',
     study_mode_enabled: 'מצב לימוד הופעל',
     not_me_enabled: 'מצב "לא אני" הופעל',
+    tracking_disabled: 'המעקב הושהה',
     budget_cleared: 'התקציב כבר אינו חורג',
     budget_disabled: 'הגבלת זמן המסך כובתה',
     dev_release: 'שחרור בדיקה',
