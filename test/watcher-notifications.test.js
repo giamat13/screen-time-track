@@ -2,6 +2,7 @@ const assert = require('assert');
 const {
   settingChangeMessages,
   timeAddedMessage,
+  habitRewardMessage,
   computerUnlockedMessage,
 } = require('../src/main/watcherNotifications');
 
@@ -51,6 +52,15 @@ assert.deepStrictEqual(durationMessages, [
 ]);
 englishOnly(durationMessages);
 assert.strictEqual(timeAddedMessage('Vault withdrawal', 0), null);
+assert.strictEqual(
+  habitRewardMessage({ name: 'Reading', emoji: '📚', timeReward: 5 }, 15),
+  '⏱ 📚 Reading earned 15 minutes of screen time.'
+);
+assert.strictEqual(
+  habitRewardMessage({ name: 'Stretching' }, 2, 'break'),
+  '⏱ Stretching earned 2 minutes off the break lock.'
+);
+assert.strictEqual(habitRewardMessage({ name: 'No reward' }, 0), null);
 
 const unlockMessages = [
   computerUnlockedMessage('break', 'timer'),

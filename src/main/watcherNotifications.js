@@ -40,6 +40,16 @@ function timeAddedMessage(subject, minutes, target = 'budget') {
     : `⏱ ${subject || 'A reward'} added ${amount} to the screen time budget.`;
 }
 
+function habitRewardMessage(habit, minutes, target = 'budget') {
+  const amount = formatMinutes(minutes);
+  if (!habit || !amount) return null;
+  const name = String(habit.name || 'Habit').trim();
+  const label = [habit.emoji, name].filter(Boolean).join(' ');
+  return target === 'break'
+    ? `⏱ ${label} earned ${amount} off the break lock.`
+    : `⏱ ${label} earned ${amount} of screen time.`;
+}
+
 function computerUnlockedMessage(system, reason) {
   const labels = {
     break: 'The break lock',
@@ -60,4 +70,4 @@ function computerUnlockedMessage(system, reason) {
   return `🔓 The computer is now unlocked. ${labels[system] || 'The lock'} ended because ${reasons[reason] || 'the lock was removed'}.`;
 }
 
-module.exports = { settingChangeMessages, timeAddedMessage, computerUnlockedMessage };
+module.exports = { settingChangeMessages, timeAddedMessage, habitRewardMessage, computerUnlockedMessage };

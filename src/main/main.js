@@ -62,7 +62,7 @@ const activityWatch = require('./activityWatch');
 const { BreakReminder } = require('./breakReminder');
 const { TimeBudget } = require('./timeBudget');
 const { TelegramBot } = require('./telegram');
-const { settingChangeMessages, timeAddedMessage, computerUnlockedMessage } = require('./watcherNotifications');
+const { settingChangeMessages, timeAddedMessage, habitRewardMessage, computerUnlockedMessage } = require('./watcherNotifications');
 const taskmgrBlock = require('./taskmgrBlock');
 const { createForestEngine, SPECIES: FOREST_SPECIES, ACHIEVEMENTS: FOREST_ACHIEVEMENTS } = require('./forest');
 
@@ -388,7 +388,7 @@ function startBreakReminder() {
     onUnlock: (reason) => {
       // The budget lock can outlive a break lock (and vice versa). Only announce
       // that the computer opened when the other lock system is also clear.
-      if (reason !== 'urgent_release' && !(timeBudget && timeBudget.isLocked())) {
+      if (reason !== 'urgent_release' && reason !== 'vault_withdrawal' && !(timeBudget && timeBudget.isLocked())) {
         notifyWatchers(computerUnlockedMessage('break', reason));
       }
     },
@@ -417,7 +417,7 @@ function startTimeBudget() {
     updateLock: (state) => updateLock(state, 'budget'),
     hideLock: () => hideLock('budget'),
     onUnlock: (reason) => {
-      if (reason !== 'urgent_release' && !(breakReminder && breakReminder.getStatus().isLocked)) {
+      if (reason !== 'urgent_release' && reason !== 'vault_withdrawal' && !(breakReminder && breakReminder.getStatus().isLocked)) {
         notifyWatchers(computerUnlockedMessage('budget', reason));
       }
     },
@@ -454,7 +454,7 @@ function notifyHabitTimeReward(habit, amount, when, target = 'budget') {
   const normalizedAmount = Math.round(Number(amount) * 100) / 100;
   const minutes = store.timeRewardMinutesFor(habit, normalizedAmount);
   if (minutes > 0) {
-    const message = timeAddedMessage('Habit reward', minutes, target);
+    const message = habitRewardMessage(habit, minutes, target);
     if (message) notifyWatchers(message);
   }
   return minutes;
@@ -859,11 +859,7 @@ function setupIpc() {
       return result;
     },
     withdrawFromVault: (seconds) => {
-      const before = store.getVaultStatus().seconds;
       const result = store.withdrawFromVault(seconds);
-      const after = store.getVaultStatus().seconds;
-      const addedMinutes = Math.max(0, before - after) / 60;
-      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
       if (timeBudget) timeBudget.check();
       return result;
     },
@@ -940,11 +936,7 @@ function setupIpc() {
   });
   ipcMain.handle('lock:vaultWithdraw', (_e, seconds) => {
     if (!timeBudget || !timeBudget.isLocked()) return { locked: false };
-    const before = store.getVaultStatus().seconds;
     const result = timeBudget.withdrawFromVaultAndCheck(seconds);
-    const after = store.getVaultStatus().seconds;
-    const addedMinutes = Math.max(0, before - after) / 60;
-    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
     return result;
   });
 
