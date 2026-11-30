@@ -21,6 +21,7 @@ assert.deepStrictEqual(
 );
 assert.deepStrictEqual(settingChangeMessages({ studyMode: false }, { studyMode: false }), []);
 assert.strictEqual(timeAddedMessage('הרגל קריאה', 15), '⏱ הרגל קריאה הוסיפה 15 דקות לתקציב זמן המסך.');
+assert.strictEqual(timeAddedMessage('הרגל קריאה', 5, 'break'), '⏱ הרגל קריאה הורידה 5 דקות מנעילת ההפסקה.');
 assert.strictEqual(timeAddedMessage('כספת', 0), null);
 assert.ok(computerUnlockedMessage('break', 'timer').includes('הזמן הסתיים'));
 assert.ok(computerUnlockedMessage('budget', 'urgent_release').includes('שחרור חירום'));
