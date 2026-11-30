@@ -47,14 +47,24 @@ function Test-MicInUse($path) {
 # its daemon/network services can remain running while nobody is connected.
 # Parsec's host log emits stream FPS telemetry while a remote stream is active.
 function Get-RemoteProvider {
-  try {
-    if ([Fg]::GetSystemMetrics(0x1000) -ne 0) { return 'Windows Remote Desktop' }
-  } catch { }
-
+  # Chrome Remote Desktop creates a peer-connection process for an active
+  # session; its always-on daemon/network processes are intentionally ignored.
   try {
     if (Get-Process -Name remoting_peer_connection, remoting_curtain -ErrorAction SilentlyContinue) {
       return 'Chrome Remote Desktop'
     }
+  } catch { }
+
+  # Compare the current PowerShell process' session with Windows' physical
+  # console session. This also detects RDP sessions that SM_REMOTESESSION alone
+  # can miss on newer Windows graphics configurations.
+  try {
+    $currentSession = (Get-Process -Id $PID -ErrorAction Stop).SessionId
+    $consoleSession = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name GlassSessionId -ErrorAction Stop).GlassSessionId
+    if ($null -ne $consoleSession -and $currentSession -ne [int]$consoleSession) {
+      return 'Windows Remote Desktop'
+    }
+    if ([Fg]::GetSystemMetrics(0x1000) -ne 0) { return 'Windows Remote Desktop' }
   } catch { }
 
   # Parsec service processes can be present even with no active viewer, so do
