@@ -914,7 +914,7 @@ function setupIpc() {
     if (!breakLocked && !budgetLocked) return { locked: false };
     const what = breakLocked ? 'the break lock' : 'the screen time limit';
     notifyWatchers(`🚨 Emergency unlock: ${what} was released.`);
-    log.warn('lock.urgent_release', { what, reason: safeReason });
+    log.warn('lock.urgent_release', { what });
     if (breakLocked) breakReminder.urgentRelease();
     if (budgetLocked) timeBudget.urgentRelease();
     return { locked: false };
