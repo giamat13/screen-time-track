@@ -62,7 +62,7 @@ const activityWatch = require('./activityWatch');
 const { BreakReminder } = require('./breakReminder');
 const { TimeBudget } = require('./timeBudget');
 const { TelegramBot } = require('./telegram');
-const { settingChangeMessages, timeAddedMessage, habitRewardMessage, computerUnlockedMessage } = require('./watcherNotifications');
+const { settingChangeMessages, timeAddedMessage, habitRewardMessage, shouldNotifyComputerUnlocked, computerUnlockedMessage } = require('./watcherNotifications');
 const taskmgrBlock = require('./taskmgrBlock');
 const { createForestEngine, SPECIES: FOREST_SPECIES, ACHIEVEMENTS: FOREST_ACHIEVEMENTS } = require('./forest');
 
@@ -388,7 +388,7 @@ function startBreakReminder() {
     onUnlock: (reason) => {
       // The budget lock can outlive a break lock (and vice versa). Only announce
       // that the computer opened when the other lock system is also clear.
-      if (reason !== 'urgent_release' && reason !== 'vault_withdrawal' && !(timeBudget && timeBudget.isLocked())) {
+      if (shouldNotifyComputerUnlocked(reason) && !(timeBudget && timeBudget.isLocked())) {
         notifyWatchers(computerUnlockedMessage('break', reason));
       }
     },
@@ -417,7 +417,7 @@ function startTimeBudget() {
     updateLock: (state) => updateLock(state, 'budget'),
     hideLock: () => hideLock('budget'),
     onUnlock: (reason) => {
-      if (reason !== 'urgent_release' && reason !== 'vault_withdrawal' && !(breakReminder && breakReminder.getStatus().isLocked)) {
+      if (shouldNotifyComputerUnlocked(reason) && !(breakReminder && breakReminder.getStatus().isLocked)) {
         notifyWatchers(computerUnlockedMessage('budget', reason));
       }
     },
