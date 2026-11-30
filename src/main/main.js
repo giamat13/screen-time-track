@@ -810,8 +810,13 @@ function setupIpc() {
   ipcMain.handle('settings:set', (_e, partial) => applySettings(partial));
   function applySettings(partial) {
     const before = store.getSettings();
+    const budgetBefore = store.getTimeBudgetStatus().budgetSeconds;
     const next = store.setSettings(partial);
     notifySettingChanges(before, next);
+    const budgetAfter = store.getTimeBudgetStatus().budgetSeconds;
+    const addedMinutes = Math.max(0, budgetAfter - budgetBefore) / 60;
+    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('שינוי בהגדרות התקציב', addedMinutes));
+    if (timeBudget) timeBudget.check();
     if (partial && typeof partial.autoLaunch === 'boolean' && partial.autoLaunch !== before.autoLaunch) {
       applyAutoLaunch(partial.autoLaunch);
     }
@@ -881,13 +886,16 @@ function setupIpc() {
     const loggedAmount = store.clampLogAmount(amount);
     let result = { locked: false };
     let target = 'budget';
+    let logged = false;
     if (breakReminder && breakReminder.getStatus().isLocked) {
       target = 'break';
       result = breakReminder.logHabitForTime(habitId, loggedAmount);
+      logged = true;
     } else if (timeBudget && timeBudget.isLocked()) {
       result = timeBudget.logHabitAndCheck(habitId, loggedAmount);
+      logged = true;
     }
-    if (habit) notifyHabitTimeReward(habit, loggedAmount, null, target);
+    if (logged && habit) notifyHabitTimeReward(habit, loggedAmount, null, target);
     if (timeBudget) timeBudget.check();
     return result;
   });
