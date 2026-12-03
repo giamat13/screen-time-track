@@ -250,7 +250,10 @@ function renderHeroBudget(b) {
   // changing it visibly moves the number instead of hiding inside a lump sum.
   el.innerHTML = `/ ${fmtShort(b.startSeconds)}`
     + ` <span class="bonus" title="Earned from habits today">+ ${fmtShort(b.earnedSeconds)} 🌱</span>`
-    + (b.rolloverSeconds > 0 ? ` <span class="roll" title="Unused time rolled over from yesterday">+ ${fmtShort(b.rolloverSeconds)} ↩</span>` : '');
+    + (b.rolloverSeconds > 0 ? ` <span class="roll" title="Unused time rolled over from yesterday">+ ${fmtShort(b.rolloverSeconds)} ↩</span>` : '')
+    + (b.usedSeconds > b.budgetSeconds
+      ? `<div class="left">⛔ Over by ${fmtShort(b.usedSeconds - b.budgetSeconds)}</div>`
+      : `<div class="left">⏳ ${fmtShort(b.budgetSeconds - b.usedSeconds)} left</div>`);
   el.title = `${fmtShort(b.budgetSeconds)} total today — ${fmtShort(Math.max(0, b.budgetSeconds - b.usedSeconds))} left`;
 }
 

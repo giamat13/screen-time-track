@@ -152,6 +152,7 @@ h3 { font-size: 15px; margin: 0; font-weight: 600; }
 .hero-budget .bonus { color: #8ef5c0; }
 .hero-budget .roll { color: #ffe08a; }
 .hero-budget.over { color: #ffd4d4; }
+.hero-budget .left { margin-top: 6px; font-size: 20px; color: #fff; }
 .hero-study-line { margin-top: 8px; font-size: 14px; font-weight: 600; color: rgba(255,255,255,.85); }
 .hero-study-line .muted { font-weight: 400; opacity: .65; }
 .hero-current { display: inline-flex; align-items: center; gap: 7px; margin-top: 16px; background: rgba(255,255,255,.16); color: #fff; padding: 7px 12px; border-radius: 8px; font-size: 13px; }
