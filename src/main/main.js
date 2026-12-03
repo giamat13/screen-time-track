@@ -550,7 +550,8 @@ function unregisterLockShortcuts() {
 // break lock ends up rendering "screen time is up" (and vice versa). The break
 // wins — it has a real countdown that must not be hijacked mid-break — and the
 // loser keeps its own locked state, taking the window over when the break lifts.
-let lockOwner = null; // 'break' | 'budget'
+let lockOwner = null;
+let urgentBreakTimer = null; // brings the break alarm back after a timed urgent unlock // 'break' | 'budget'
 
 function ownerLockState(sys) {
   if (sys === 'break') return breakReminder && breakReminder.getStatus().isLocked ? breakReminder.getLockState() : null;
@@ -906,15 +907,25 @@ function setupIpc() {
   });
   // "It's urgent" — unlocks whatever is holding the screen and tells the
   // watchers, so the escape hatch costs social capital instead of being silent.
-  ipcMain.handle('lock:urgent', (_e, reason) => {
+  ipcMain.handle('lock:urgent', (_e, reason, minutes) => {
+    const mins = Math.round(Number(minutes));
+    if (!(mins >= 1 && mins <= 120)) return { locked: true }; // a duration must be chosen
     const breakLocked = !!(breakReminder && breakReminder.getStatus().isLocked);
     const budgetLocked = !!(timeBudget && timeBudget.isLocked());
     if (!breakLocked && !budgetLocked) return { locked: false };
     const what = breakLocked ? 'the break lock' : 'the screen time limit';
-    notifyWatchers(`🚨 Emergency unlock: ${what} was released.`);
-    log.warn('lock.urgent_release', { what });
-    if (breakLocked) breakReminder.urgentRelease();
-    if (budgetLocked) timeBudget.urgentRelease();
+    const why = String(reason || '').trim().slice(0, 200);
+    notifyWatchers(`🔓 Unlocked early for ${mins} minutes: ${what} was released.${why ? ' Reason: ' + why : ''}`);
+    log.warn('lock.urgent_release', { what, minutes: mins });
+    if (breakLocked) {
+      breakReminder.urgentRelease();
+      // shortcut: in-memory timer, lost if the app restarts during the window.
+      clearTimeout(urgentBreakTimer);
+      urgentBreakTimer = setTimeout(() => {
+        if (breakReminder && !breakReminder.getStatus().isLocked) { breakReminder.forcePrompt(); presentBreakPromptIfRinging(); }
+      }, mins * 60000);
+    }
+    if (budgetLocked) timeBudget.urgentRelease(mins);
     return { locked: false };
   });
 
@@ -935,6 +946,21 @@ function setupIpc() {
     if (logged && habit) notifyHabitTimeReward(habit, loggedAmount, null, target);
     if (timeBudget) timeBudget.check();
     return result;
+  });
+  // Time's-up screen shortcuts. Budget lock only — a break lock must not be
+  // skippable this way. applySettings notifies the watchers and unlocks.
+  const budgetOnlyLock = () => !!(timeBudget && timeBudget.isLocked())
+    && !(breakReminder && breakReminder.getStatus().isLocked);
+  ipcMain.handle('lock:studyMode', () => {
+    if (!budgetOnlyLock()) return { locked: true };
+    applySettings({ studyMode: true });
+    return timeBudget.getLockState();
+  });
+  ipcMain.handle('lock:notMe', (_e, name) => {
+    if (!budgetOnlyLock() || !String(name || '').trim()) return { locked: true };
+    store.startOtherUser(name);
+    applySettings({ notMe: true });
+    return timeBudget.getLockState();
   });
   ipcMain.handle('lock:vaultWithdraw', (_e, seconds) => {
     if (!timeBudget || !timeBudget.isLocked()) return { locked: false };

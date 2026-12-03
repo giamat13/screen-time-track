@@ -80,6 +80,25 @@ assert.ok(
 );
 assert.strictEqual(store.getToday().total, 120, 'unlabeled remote session stays outside local total');
 
+// Injected input (Chrome Remote Desktop / AnyDesk via SendInput) with no known
+// provider goes to the remote bucket, never the local total.
+const remoteBeforeInjected = store.getToday().remoteSeconds;
+tracker.lastTs = Date.now() - 2000;
+tracker._onLine(JSON.stringify({ name: 'notepad', desc: '', injectedInput: true, physIdle: 900 }));
+assert.ok(store.getToday().remoteSeconds > remoteBeforeInjected, 'injected input counts as remote time');
+assert.strictEqual(store.getToday().total, 120, 'injected input never inflates local total');
+
+// System sees input but nobody touched the physical keyboard/mouse for long:
+// local time must stop counting.
+tracker.lastTs = Date.now() - 2000;
+tracker._onLine(JSON.stringify({ name: 'notepad', desc: '', injectedInput: false, physIdle: 900 }));
+assert.strictEqual(store.getToday().total, 120, 'no physical input = idle, nothing counted');
+
+// Real physical input still counts normally.
+tracker.lastTs = Date.now() - 2000;
+tracker._onLine(JSON.stringify({ name: 'notepad', desc: '', injectedInput: false, physIdle: 1 }));
+assert.ok(store.getToday().total > 120, 'physical input counts as local time');
+
 tracker.stop();
 store.flush();
 fs.rmSync(userData, { recursive: true, force: true });

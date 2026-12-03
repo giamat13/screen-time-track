@@ -67,7 +67,7 @@ function computerUnlockedMessage(system, reason) {
   const reasons = {
     timer: 'the timer expired',
     approved: 'the unlock was approved',
-    urgent_release: 'an emergency unlock was used',
+    urgent_release: 'it was unlocked early',
     habit_reward: 'a habit reward unlocked the computer',
     study_mode_enabled: 'Study Mode was enabled',
     not_me_enabled: 'Not Me mode was enabled',

@@ -490,7 +490,6 @@ async function loadSettings() {
   applyNotMeUI(!!s.notMe);
   $('#set-autolaunch').checked = !!s.autoLaunch;
   $('#set-tray').checked = !!s.minimizeToTray;
-  $('#set-blocking').checked = !!s.blockingEnabled;
   $('#set-idle').value = String(s.idleThreshold || 30);
   $('#set-interval').value = String(s.pollInterval || 2);
   $('#set-brk-devmode').checked = !!(s.breakReminder && s.breakReminder.devMode);

@@ -113,9 +113,10 @@ class TimeBudget {
   // dev-only — the accountability is the Telegram ping main.js sends. The grace
   // has to be long enough to actually do the urgent thing, or the lock is back
   // a tracker tick later and the button was a lie.
-  urgentRelease() {
-    this._releasedUntil = Date.now() + URGENT_GRACE_MS;
-    this._log.warn('timeBudget.urgent_release', { graceMinutes: URGENT_GRACE_MS / 60000 });
+  urgentRelease(minutes) {
+    const graceMs = minutes > 0 ? minutes * 60000 : URGENT_GRACE_MS;
+    this._releasedUntil = Date.now() + graceMs;
+    this._log.warn('timeBudget.urgent_release', { graceMinutes: graceMs / 60000 });
     this._unlock('urgent_release');
     return { locked: false };
   }

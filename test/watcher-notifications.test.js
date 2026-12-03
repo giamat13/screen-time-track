@@ -78,7 +78,7 @@ const unlockMessages = [
   computerUnlockedMessage('budget', 'urgent_release'),
 ];
 assert.ok(unlockMessages[0].includes('the timer expired'));
-assert.ok(unlockMessages[1].includes('an emergency unlock was used'));
+assert.ok(unlockMessages[1].includes('it was unlocked early'));
 englishOnly(unlockMessages);
 
 console.log('watcher-notifications: OK');
