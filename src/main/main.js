@@ -460,6 +460,28 @@ function notifyHabitTimeReward(habit, amount, when, target = 'budget') {
   return minutes;
 }
 
+// /h from Telegram: log progress on a habit, or list the habits when none matches.
+function handleTelegramHabit({ index, query, amount, reply }) {
+  const habits = store.getHabits();
+  const q = (query || '').toLowerCase();
+  const matches = index ? habits.filter((_, i) => i === index - 1)
+    : q ? habits.filter((h) => h.name.toLowerCase().includes(q)) : [];
+  if (matches.length !== 1) {
+    if (!habits.length) return reply('No habits yet. Add one in the Screen Time app.');
+    const list = (q && matches.length ? matches : habits).map((h) => {
+      const i = habits.indexOf(h) + 1;
+      return `/h${i} ${h.emoji || ''} ${h.name} (${h.periodCount}/${h.periodTarget})`;
+    });
+    return reply(`${q && !matches.length ? `No habit matches "${query}". ` : ''}Tap one to log it:\n${list.join('\n')}\n\nAmount: /h2 3`);
+  }
+  const habit = matches[0];
+  const result = store.logHabit(habit.id, amount);
+  if (!result) return reply('Could not log that habit.');
+  notifyHabitTimeReward(habit, amount, null);
+  if (timeBudget) timeBudget.check();
+  reply(`✅ ${result.emoji || ''} ${result.name}: ${result.periodCount}/${result.periodTarget}`);
+}
+
 function startTelegram() {
   telegram = new TelegramBot({
     logger: log,
@@ -471,7 +493,7 @@ function startTelegram() {
       // A veto from a watcher re-locks / re-beeps based on how fast it arrived.
       if (msg && msg.negative && breakReminder) breakReminder.onTelegramVeto();
     },
-    onCommand: (cmd) => {
+    onCommand: (cmd, payload) => {
       if (!telegramEnabled()) return;
       // /lock does exactly what a break reminder firing does — except a
       // watcher's forced lock can't be waved off with "approve me".
@@ -479,6 +501,7 @@ function startTelegram() {
         breakReminder.forcePrompt(false);
         presentBreakPromptIfRinging();
       }
+      if (cmd === 'habit' && payload) handleTelegramHabit(payload);
     },
     // Persist a learned @username -> chat id so a watcher added by @username in
     // the app can still be reached (Telegram needs the numeric id to send).
