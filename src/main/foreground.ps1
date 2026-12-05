@@ -14,7 +14,51 @@ public class Fg {
   [DllImport("user32.dll", SetLastError=true)] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
 }
+
+// Low-level keyboard/mouse hooks on a background thread with its own message
+// loop. Windows flags synthesized input (SendInput, used by Chrome Remote
+// Desktop, AnyDesk, TeamViewer...) as INJECTED, so we can tell a real hand on
+// the physical keyboard/mouse from someone driving the PC remotely.
+public static class PhysInput {
+  public delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
+  [StructLayout(LayoutKind.Sequential)] public struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public int x; public int y; }
+  [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int idHook, HookProc fn, IntPtr hMod, uint threadId);
+  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint min, uint max);
+  [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+  static HookProc kb = KbProc, ms = MsProc; // keep delegates alive for the GC
+  public static long LastPhysical = DateTime.UtcNow.Ticks; // assume present at start
+  public static long LastInjected = 0;
+  public static bool Ok = false;
+  public static void Start() {
+    var t = new System.Threading.Thread(Run);
+    t.IsBackground = true;
+    t.Start();
+  }
+  static void Run() {
+    IntPtr mod = GetModuleHandle(null);
+    IntPtr a = SetWindowsHookEx(13, kb, mod, 0); // WH_KEYBOARD_LL
+    IntPtr b = SetWindowsHookEx(14, ms, mod, 0); // WH_MOUSE_LL
+    Ok = a != IntPtr.Zero && b != IntPtr.Zero;
+    MSG m;
+    while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+  }
+  static void Mark(bool injected) {
+    if (injected) LastInjected = DateTime.UtcNow.Ticks; else LastPhysical = DateTime.UtcNow.Ticks;
+  }
+  // KBDLLHOOKSTRUCT.flags @8: LLKHF_INJECTED 0x10 | LLKHF_LOWER_IL_INJECTED 0x02
+  static IntPtr KbProc(int n, IntPtr w, IntPtr l) {
+    if (n >= 0) Mark((Marshal.ReadInt32(l, 8) & 0x12) != 0);
+    return CallNextHookEx(IntPtr.Zero, n, w, l);
+  }
+  // MSLLHOOKSTRUCT.flags @12: LLMHF_INJECTED 0x01 | LLMHF_LOWER_IL_INJECTED 0x02
+  static IntPtr MsProc(int n, IntPtr w, IntPtr l) {
+    if (n >= 0) Mark((Marshal.ReadInt32(l, 12) & 0x03) != 0);
+    return CallNextHookEx(IntPtr.Zero, n, w, l);
+  }
+}
 "@
+[PhysInput]::Start()
 
 $interval = 2.0
 if ($args.Count -ge 1) {
@@ -50,7 +94,7 @@ function Get-RemoteProvider {
   # Chrome Remote Desktop creates a peer-connection process for an active
   # session; its always-on daemon/network processes are intentionally ignored.
   try {
-    if (Get-Process -Name remoting_peer_connection, remoting_curtain -ErrorAction SilentlyContinue) {
+    if (Get-Process -Name remoting_desktop, remoting_peer_connection, remoting_curtain -ErrorAction SilentlyContinue) {
       return 'Chrome Remote Desktop'
     }
   } catch { }
@@ -124,6 +168,13 @@ while ($true) {
     }
 
     $remoteProvider = Get-RemoteProvider
+    $physIdle = $null
+    $injected = $false
+    if ([PhysInput]::Ok) {
+      $nowTicks = [DateTime]::UtcNow.Ticks
+      $physIdle = [math]::Round(($nowTicks - [PhysInput]::LastPhysical) / 1e7, 1)
+      $injected = [PhysInput]::LastInjected -gt [PhysInput]::LastPhysical
+    }
     $obj = [pscustomobject]@{
       pid            = [int]$procId
       name           = $name
@@ -131,6 +182,8 @@ while ($true) {
       title          = $title
       mic            = $mic
       remoteProvider = $remoteProvider
+      physIdle       = $physIdle
+      injectedInput  = $injected
       t              = (Get-Date).ToString('o')
     }
     Write-Output ($obj | ConvertTo-Json -Compress)

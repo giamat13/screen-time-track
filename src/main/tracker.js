@@ -226,7 +226,16 @@ class Tracker {
       }
     }
 
-    const idleSecs = powerMonitor.getSystemIdleTime();
+    let remoteProvider = typeof info.remoteProvider === 'string' && info.remoteProvider.trim()
+      ? info.remoteProvider.trim().slice(0, 80) : null;
+    // The watcher's low-level hooks tell physical from injected input
+    // (Chrome Remote Desktop, AnyDesk, TeamViewer... all inject via SendInput).
+    // When the latest input was injected, it's someone driving the PC remotely.
+    if (!remoteProvider && info.injectedInput) remoteProvider = 'Remote control';
+    const sysIdle = powerMonitor.getSystemIdleTime();
+    const physIdle = Number.isFinite(info.physIdle) ? info.physIdle : sysIdle;
+    // Local time needs real keyboard/mouse input; remote time is judged on any input.
+    const idleSecs = remoteProvider ? sysIdle : Math.max(sysIdle, physIdle);
     let isIdle = idleSecs >= (settings.idleThreshold || 120);
     // Watching a video with no input is still real screen time — keep counting,
     // but only up to a cap: past it we assume you walked away and let it idle,
@@ -236,8 +245,6 @@ class Tracker {
       isIdle = false;
     }
     const paused = this.getPaused();
-    const remoteProvider = typeof info.remoteProvider === 'string' && info.remoteProvider.trim()
-      ? info.remoteProvider.trim().slice(0, 80) : null;
 
     let delta = 0;
     if (this.lastTs) {
@@ -288,7 +295,7 @@ class Tracker {
     // before we knew it was idle. The instant we cross into idle, unwind
     // whatever was added since the real idle start (now - idleSecs).
     if (isIdle && !this.prevIdle) {
-      this._revertIdlePeriod(idleSecs, now);
+      this._revertIdlePeriod(idleSecs, now, !!remoteProvider);
     }
     this.prevIdle = isIdle;
     const maxAgeMs = (Math.max(settings.idleThreshold || 120, settings.mediaIdleCap || 600) + 5) * 1000;
@@ -311,11 +318,12 @@ class Tracker {
   // Unwind ticks counted after the moment the user actually went idle
   // (now - idleSecs), which were wrongly attributed before the idle
   // threshold had a chance to trip.
-  _revertIdlePeriod(idleSecs, now) {
+  _revertIdlePeriod(idleSecs, now, remote = false) {
     const idleStart = now - idleSecs * 1000;
     const toRevert = [];
     this.recentAdds = this.recentAdds.filter((rec) => {
-      if (rec.ts > idleStart) { toRevert.push(rec); return false; }
+      // Physical-idle (local) says nothing about remote time, which had input.
+      if (rec.ts > idleStart && (remote || !rec.remoteProvider)) { toRevert.push(rec); return false; }
       return true;
     });
     let reverted = 0;

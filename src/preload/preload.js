@@ -77,6 +77,8 @@ contextBridge.exposeInMainWorld('lock', {
   release: () => ipcRenderer.invoke('lock:release'),
   logHabitForTime: (habitId, amount) => ipcRenderer.invoke('lock:logHabitForTime', habitId, amount),
   vaultWithdraw: (seconds) => ipcRenderer.invoke('lock:vaultWithdraw', seconds),
-  urgent: (reason) => ipcRenderer.invoke('lock:urgent', reason),
+  urgent: (reason, minutes) => ipcRenderer.invoke('lock:urgent', reason, minutes),
+  studyMode: () => ipcRenderer.invoke('lock:studyMode'),
+  notMe: (name) => ipcRenderer.invoke('lock:notMe', name),
   onTick: (cb) => ipcRenderer.on('lock:tick', (_e, d) => cb(d)),
 });

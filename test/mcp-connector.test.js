@@ -86,6 +86,7 @@ mcp.start({
   };
   for (const [name, args] of Object.entries(plan)) await run(name, args);
   await run('vault_move', { direction: 'withdraw', minutes: 1 });
+  await run('not_me', { action: 'end' });
   reminderId = store.getReminders()[0].id;
   assert.deepStrictEqual(
     watcherActions.sort(),
@@ -96,7 +97,6 @@ mcp.start({
   await run('forest_tasks', { action: 'toggle', id: taskId });
   await run('delete_reminder', { id: reminderId });
   await run('delete_habit', { id: habitId });
-  await run('not_me', { action: 'end' });
 
   const bl = await client.callTool({ name: 'update_settings', arguments: { settings: { breakReminder: { telegram: { token: 'x' } } } } });
   assert.ok(bl.isError, 'telegram change must be refused');
