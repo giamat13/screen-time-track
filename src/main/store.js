@@ -1473,6 +1473,7 @@ function enrichHabit(h) {
     customUnit: h.customUnit,
     target,
     timeReward: h.timeReward || 0,
+    archived: !!h.archived,
     trackOnly,
     createdAt: h.createdAt,
     todayCount: map[today] || 0,
@@ -1502,6 +1503,11 @@ function getHabits() {
   return (data.habits || []).map(enrichHabit);
 }
 
+// Time rewards are minutes and may be halves (0.5, 1, 1.5 …).
+function normalizeTimeReward(v) {
+  return Math.max(0, Math.round((Number(v) || 0) * 2) / 2);
+}
+
 function addHabit(h) {
   if (!data.habits) data.habits = [];
   const unit = h.unit === 'minutes' ? 'minutes' : h.unit === 'custom' ? 'custom' : 'count';
@@ -1514,7 +1520,7 @@ function addHabit(h) {
     unit,
     customUnit: unit === 'custom' ? (String(h.customUnit || '').trim().slice(0, 20) || 'units') : undefined,
     target: clampTarget(unit, h.target),
-    timeReward: Math.max(0, parseInt(h.timeReward, 10) || 0),
+    timeReward: normalizeTimeReward(h.timeReward),
     createdAt: new Date().toISOString(),
     entries: []
   };
@@ -1534,7 +1540,7 @@ function updateHabit(id, partial) {
   if (partial.unit != null) h.unit = partial.unit === 'minutes' ? 'minutes' : partial.unit === 'custom' ? 'custom' : 'count';
   if (partial.customUnit != null) h.customUnit = String(partial.customUnit).trim().slice(0, 20) || 'units';
   if (partial.target != null) h.target = clampTarget(habitUnit(h), partial.target);
-  if (partial.timeReward != null) h.timeReward = Math.max(0, parseInt(partial.timeReward, 10) || 0);
+  if (partial.timeReward != null) h.timeReward = normalizeTimeReward(partial.timeReward);
   flush();
   return enrichHabit(h);
 }
@@ -1547,6 +1553,28 @@ function deleteHabit(id) {
     id, name: gone && gone.name, entries: gone && (gone.entries || []).length,
     remaining: data.habits.length,
   });
+  flush();
+  return getHabits();
+}
+
+// Archived habits leave the active list, streaks, rewards and logging, but keep
+// their entries so statistics still count them. Restorable.
+function archiveHabit(id, on = true) {
+  const h = (data.habits || []).find((x) => x.id === id);
+  if (!h) return null;
+  h.archived = !!on;
+  flush();
+  return enrichHabit(h);
+}
+
+// Store the given habit ids in order (top to bottom). Habits not listed keep their
+// relative order and go after the listed ones.
+function reorderHabits(ids) {
+  const list = data.habits || [];
+  const byId = new Map(list.map((h) => [h.id, h]));
+  const first = [...new Set(Array.isArray(ids) ? ids : [])].map((id) => byId.get(id)).filter(Boolean);
+  const listed = new Set(first);
+  data.habits = [...first, ...list.filter((h) => !listed.has(h))];
   flush();
   return getHabits();
 }
@@ -1595,7 +1623,7 @@ function toggleHabitPause(id, periods = 1) {
 // statistics; omitted means "now".
 function logHabit(id, amount = 1, when = null) {
   const h = (data.habits || []).find((x) => x.id === id);
-  if (!h) return null;
+  if (!h || h.archived) return null;
   const entries = habitEntries(h);
   amount = Math.round((Number(amount) || 0) * 100) / 100; // fractional logs allowed (0.25, 0.5)
 
@@ -1666,7 +1694,7 @@ function getTimeBudgetEarnedSecondsToday() {
 // entry on that day (so backdated completions count, but creating a habit never
 // retroactively fails the days before you started it).
 function dailyHabitsState(key) {
-  const dailies = (data.habits || []).filter((h) => h.freqType === 'daily');
+  const dailies = (data.habits || []).filter((h) => !h.archived && h.freqType === 'daily');
   if (!dailies.length) return 'na';
   const today = dateKey();
   let any = false, allMet = true;
@@ -1689,7 +1717,7 @@ function weeklyHabitsState(key) {
   if (d.getDay() !== 6) return 'na';                 // only Saturday represents its week
   const ws = weekStart(d);
   if (dateKey(weekStart()) === dateKey(ws)) return 'na'; // current week not finished
-  const weeklies = (data.habits || []).filter((h) => h.freqType === 'weekly');
+  const weeklies = (data.habits || []).filter((h) => !h.archived && h.freqType === 'weekly');
   const wsKey = dateKey(ws);
   let any = false;
   for (const h of weeklies) {
@@ -1717,7 +1745,7 @@ function checkDayMet(key) {
 }
 
 function habitsConfigured() {
-  return (data.habits || []).length > 0;
+  return (data.habits || []).some((h) => !h.archived);
 }
 
 function getSettings() { return data.settings; }
@@ -1945,6 +1973,8 @@ module.exports = {
   updateHabit,
   deleteHabit,
   logHabit,
+  archiveHabit,
+  reorderHabits,
   toggleHabitPause,
   debugAddHabitFreezers,
   getForest,

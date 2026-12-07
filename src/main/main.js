@@ -462,7 +462,7 @@ function notifyHabitTimeReward(habit, amount, when, target = 'budget') {
 
 // /h from Telegram: log progress on a habit, or list the habits when none matches.
 function handleTelegramHabit({ index, query, amount, reply }) {
-  const habits = store.getHabits();
+  const habits = store.getHabits().filter((h) => !h.archived);
   const q = (query || '').toLowerCase();
   const matches = index ? habits.filter((_, i) => i === index - 1)
     : q ? habits.filter((h) => h.name.toLowerCase().includes(q)) : [];
@@ -953,7 +953,7 @@ function setupIpc() {
   });
 
   ipcMain.handle('lock:logHabitForTime', (_e, habitId, amount) => {
-    const habit = store.getHabits().find((h) => h.id === habitId);
+    const habit = store.getHabits().find((h) => h.id === habitId && !h.archived);
     const loggedAmount = store.clampLogAmount(amount);
     let result = { locked: false };
     let target = 'budget';
@@ -1058,6 +1058,8 @@ function setupIpc() {
   ipcMain.handle('habits:add', (_e, h) => store.addHabit(h));
   ipcMain.handle('habits:update', (_e, id, partial) => store.updateHabit(id, partial));
   ipcMain.handle('habits:delete', (_e, id) => store.deleteHabit(id));
+  ipcMain.handle('habits:archive', (_e, id, on) => store.archiveHabit(id, on));
+  ipcMain.handle('habits:reorder', (_e, ids) => store.reorderHabits(ids));
   ipcMain.handle('habits:log', (_e, id, amount, when) => {
     const habit = store.getHabits().find((h) => h.id === id);
     const result = store.logHabit(id, amount, when);

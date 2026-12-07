@@ -236,7 +236,7 @@ class BreakReminder {
   _rewardHabits() {
     if (!this._store) return [];
     return (this._store.getHabits() || [])
-      .filter((h) => (h.timeReward || 0) > 0)
+      .filter((h) => !h.archived && (h.timeReward || 0) > 0)
       .map((h) => ({ id: h.id, name: h.name, emoji: h.emoji, timeReward: h.timeReward, unit: h.unit, customUnit: h.customUnit }));
   }
 
@@ -247,7 +247,7 @@ class BreakReminder {
   // just unlocks immediately rather than going negative.
   logHabitForTime(habitId, amount = 1) {
     if (this._mode !== 'locked' || !this._store) return this.getLockState();
-    const h = (this._store.getHabits() || []).find((x) => x.id === habitId);
+    const h = (this._store.getHabits() || []).find((x) => x.id === habitId && !x.archived);
     if (!h) return this.getLockState();
     const logged = this._store.clampLogAmount(amount);
     this._store.logHabit(habitId, logged);

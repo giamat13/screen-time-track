@@ -845,7 +845,8 @@ function renderStreakGoals(goals, dash, gLimit) {
 
 // Shown on the Streak page: the habits that feed the unified streak, with today's /
 // this-week's progress so it's clear what still needs doing to keep the day green.
-function renderStreakHabits(habits) {
+function renderStreakHabits(all) {
+  const habits = all.filter((h) => !h.archived);
   const card = $('#streak-habits-card');
   const list = $('#streak-habits-list');
   if (!card || !list) return;
@@ -1239,10 +1240,12 @@ let editingHabitId = null;
 const habForm = { emoji: HAB_EMOJIS[0], color: HAB_COLORS[0], freq: 'daily', unit: 'count', customUnit: '' };
 
 async function loadHabits() {
-  const habits = await api.getHabits();
-  habits.forEach((h) => { if (habitLevels[h.id] == null) habitLevels[h.id] = h.level; });
+  const all = await api.getHabits();
+  all.forEach((h) => { if (habitLevels[h.id] == null) habitLevels[h.id] = h.level; });
+  const habits = all.filter((h) => !h.archived);
   renderHabitSummary(habits);
   renderHabitList(habits);
+  renderArchivedList(all.filter((h) => h.archived));
 }
 
 function unitStep(h) { return h.unit === 'minutes' ? 5 : 1; }
@@ -1305,23 +1308,23 @@ function habitCard(h) {
   const hlpUnit = h.unit === 'minutes' ? 'min' : h.unit === 'custom' ? customUnitLabel(h) : '×';
 
   const pausePeriodWord = h.freqType === 'weekly' ? 'week' : 'day';
-  const pauseTitle = h.paused
-    ? `Resume — currently paused this ${pausePeriodWord}`
-    : `Pause for one or more ${pausePeriodWord}s (doesn't break your streak)`;
 
   const card = document.createElement('div');
-  card.className = 'habit-card' + (h.periodDone ? ' done' : '') + (h.paused ? ' paused' : '');
+  card.className = 'habit-card' + (h.periodDone ? ' done' : '') + (h.paused ? ' paused' : '') + (h.archived ? ' archived' : '');
   card.style.setProperty('--hc', h.color || '#2e9bff');
   card.dataset.id = h.id;
   card.innerHTML = `
     <div class="habit-main">
+      ${h.archived ? '' : '<span class="hab-grip" title="Drag to reorder">⠿</span>'}
       <div class="habit-emoji">${escapeHtml(h.emoji)}</div>
       <div class="habit-body">
         <div class="habit-top">
           <div class="habit-name">${escapeHtml(h.name)}</div>
           <div class="habit-tools">
             <span class="level-badge">★ Lv ${h.level}</span>
-            <button class="hab-icon-btn hab-pause${h.paused ? ' active' : ''}" title="${pauseTitle}">${h.paused ? '▶' : '⏸'}</button>
+            ${h.archived
+              ? '<button class="hab-icon-btn hab-restore" title="Restore habit">↩</button>'
+              : `${h.paused ? '<button class="hab-icon-btn active hab-resume" title="Resume — end the current pause">▶</button>' : ''}<button class="hab-icon-btn hab-archive" title="Archive — hides it, keeps its history in statistics">📦</button>`}
             <button class="hab-icon-btn hab-edit" title="Edit habit">✎</button>
             <button class="hab-icon-btn del hab-del" title="Delete habit">✕</button>
           </div>
@@ -1371,11 +1374,11 @@ function habitCard(h) {
   card.querySelector('.hab-undo').addEventListener('click', () => doLogHabit(h.id, -step, card));
   card.querySelector('.hab-edit').addEventListener('click', () => openHabitForm(h));
   card.querySelector('.hab-del').addEventListener('click', () => deleteHabitConfirmed(h.id));
-  card.querySelector('.hab-pause').addEventListener('click', () => {
-    if (h.paused) doPauseHabit(h.id);                                  // resume: no prompt
-    else openHabitPauseModal(h.id, h.freqType === 'weekly');
-  });
+  card.querySelector('.hab-resume')?.addEventListener('click', () => doPauseHabit(h.id));
+  card.querySelector('.hab-archive')?.addEventListener('click', () => setHabitArchived(h.id, true));
+  card.querySelector('.hab-restore')?.addEventListener('click', () => setHabitArchived(h.id, false));
   wireLogPanel(card, h);
+  if (!h.archived) wireHabitDrag(card);
   return card;
 }
 
@@ -1452,29 +1455,52 @@ async function doPauseHabit(id, periods = 1) {
   loadHabits();
 }
 
-// Pausing asks for a length so a longer break doesn't have to be re-armed each day.
-// Resuming is a single click, no question asked.
-function openHabitPauseModal(id, weekly) {
-  const word = weekly ? 'weeks' : 'days';
-  $('#habpause-sub').textContent =
-    `Paused ${word} don't count against your streak. You can resume any time.`;
-  $$('#habpause-choices .modal-btn').forEach((b) => {
-    if (b.dataset.periods === 'forever') return; // keeps its own label ("Forever"), not a period count
-    b.textContent = `${b.dataset.periods} ${b.dataset.periods === '1' ? word.slice(0, -1) : word}`;
-  });
-  $('#habpause-modal').dataset.habitId = id;
-  $('#habpause-modal').classList.remove('hidden');
+async function setHabitArchived(id, on) {
+  await api.archiveHabit(id, on);
+  toast(on ? 'Habit archived — history kept in stats' : 'Habit restored');
+  loadHabits();
 }
 
-function closeHabitPauseModal() { $('#habpause-modal').classList.add('hidden'); }
+function renderArchivedList(habits) {
+  $('#hab-archived-wrap').classList.toggle('hidden', !habits.length);
+  const list = $('#hab-archived-list');
+  list.innerHTML = '';
+  habits.forEach((h) => list.appendChild(habitCard(h)));
+}
 
-$('#habpause-cancel-btn').addEventListener('click', closeHabitPauseModal);
-$$('#habpause-choices .modal-btn').forEach((b) => b.addEventListener('click', () => {
-  const id = $('#habpause-modal').dataset.habitId;
-  closeHabitPauseModal();
-  const p = b.dataset.periods;
-  doPauseHabit(id, p === 'forever' ? 'forever' : Number(p));
-}));
+// Drag the ⠿ grip to reorder active habits. A card is draggable only while its grip
+// is held, so the inputs and buttons inside it keep working.
+let draggingHabit = null;
+function wireHabitDrag(card) {
+  const grip = card.querySelector('.hab-grip');
+  grip.addEventListener('mousedown', () => { card.draggable = true; });
+  grip.addEventListener('mouseup', () => { card.draggable = false; });
+  card.addEventListener('dragstart', (e) => {
+    draggingHabit = card;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', card.dataset.id);
+    requestAnimationFrame(() => card.classList.add('dragging'));
+  });
+  card.addEventListener('dragover', (e) => {
+    if (!draggingHabit || draggingHabit === card) return;
+    e.preventDefault();
+    const r = card.getBoundingClientRect();
+    card.parentNode.insertBefore(draggingHabit, e.clientY > r.top + r.height / 2 ? card.nextSibling : card);
+  });
+  card.addEventListener('dragend', () => {
+    card.draggable = false;
+    card.classList.remove('dragging');
+    if (!draggingHabit) return;
+    draggingHabit = null;
+    saveHabitOrder();
+  });
+}
+
+async function saveHabitOrder() {
+  const ids = [...$('#hab-list').querySelectorAll('.habit-card')].map((c) => c.dataset.id);
+  await api.reorderHabits(ids);
+  loadHabits();
+}
 
 async function deleteHabitConfirmed(id) {
   await api.deleteHabit(id);
@@ -1613,7 +1639,7 @@ $('#hab-save').addEventListener('click', async () => {
     unit: habForm.unit,
     customUnit: habForm.unit === 'custom' ? habForm.customUnit.trim() : undefined,
     target: parseInt($('#hab-target').value, 10),
-    timeReward: parseInt($('#hab-time-reward').value, 10) || 0
+    timeReward: parseFloat($('#hab-time-reward').value) || 0
   };
   if (editingHabitId) { await api.updateHabit(editingHabitId, payload); toast('Habit updated'); }
   else { await api.addHabit(payload); toast('Habit created 🌱'); }

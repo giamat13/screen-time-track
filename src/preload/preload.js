@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('api', {
   addHabit: (h) => ipcRenderer.invoke('habits:add', h),
   updateHabit: (id, partial) => ipcRenderer.invoke('habits:update', id, partial),
   deleteHabit: (id) => ipcRenderer.invoke('habits:delete', id),
+  archiveHabit: (id, on) => ipcRenderer.invoke('habits:archive', id, on),
+  reorderHabits: (ids) => ipcRenderer.invoke('habits:reorder', ids),
   logHabit: (id, amount, when) => ipcRenderer.invoke('habits:log', id, amount, when),
   pauseHabit: (id, periods) => ipcRenderer.invoke('habits:pause', id, periods),
   exportData: () => ipcRenderer.invoke('data:export'),

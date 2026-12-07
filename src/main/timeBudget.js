@@ -154,7 +154,7 @@ class TimeBudget {
 
   _state(status) {
     const habits = (this._store.getHabits() || [])
-      .filter((h) => (h.timeReward || 0) > 0)
+      .filter((h) => !h.archived && (h.timeReward || 0) > 0)
       .map((h) => ({ id: h.id, name: h.name, emoji: h.emoji, timeReward: h.timeReward, unit: h.unit, customUnit: h.customUnit }));
     return {
       locked: true,

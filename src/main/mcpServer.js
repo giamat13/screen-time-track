@@ -129,7 +129,7 @@ function buildServer() {
   tool('list_habits', '✅ Habits', 'All habits with today/this-week progress. Use ids from here for log/update/delete.', {}, READ, async () => {
     const hs = store.getHabits();
     return out(JSON.stringify(hs.map((h) => ({ id: h.id, name: h.name, target: h.target, unit: h.unit, freq: h.freqType }))), {
-      kind: 'list', icon: '✅', title: 'Habits', items: hs.map((h) => ({ icon: h.emoji, title: h.name, sub: `${h.freqType}, target ${h.target} ${h.unit === 'custom' ? h.customUnit : h.unit}`, right: h.id.slice(0, 6) })),
+      kind: 'list', icon: '✅', title: 'Habits', items: hs.map((h) => ({ icon: h.emoji, title: h.archived ? h.name + ' (archived)' : h.name, sub: `${h.freqType}, target ${h.target} ${h.unit === 'custom' ? h.customUnit : h.unit}`, right: h.id.slice(0, 6) })),
     });
   });
 
