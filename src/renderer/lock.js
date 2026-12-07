@@ -100,27 +100,141 @@ function renderVaultPanel(state) {
   el('vault-hint').textContent = `יש בכספת ${Math.floor(vaultSeconds / 60)} דק' — אפשר למשוך לזמן מסך:`;
 }
 
-// Time-budget lock: distinct from the break/approve-short flows above — no
-// countdown, no approve-watchers ping, just "log a reward habit to unlock".
+// Time's-up (budget) screen: its own layout with every way back side by side —
+// study mode, "not me", reward habits and the vault. No countdown here.
+let bvSig = null; // what the habit/vault widgets were last built from
+
+function hm(sec) {
+  const m = Math.max(0, Math.round((sec || 0) / 60));
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+}
+
+function busy(btn, on) { btn.disabled = on; }
+
+function buildBudgetHabits(state) {
+  const box = el('bv-habits');
+  box.innerHTML = '';
+  const habits = state.habits || [];
+  // Lots of habits: a search box, and the list scrolls inside its card.
+  el('bv-habit-search').classList.toggle('hidden', habits.length <= 6);
+  if (!habits.length) {
+    box.innerHTML = '<div class="empty">אין הרגלים עם בונוס זמן. אפשר להגדיר באפליקציה.</div>';
+    return;
+  }
+  for (const h of habits) {
+    const row = document.createElement('div');
+    row.className = 'habit';
+    row.innerHTML = `<div class="em"></div><div class="nm"><div></div><small></small></div>
+      <div class="step"><button type="button">−</button><input type="number" class="habit-amt" min="0" step="any" value="1"><button type="button">+</button></div>
+      <button class="go blue" type="button"></button>`;
+    const [em, nm] = row.children;
+    em.textContent = h.emoji || '✅';
+    nm.children[0].textContent = h.name;
+    nm.children[1].textContent = `${h.timeReward} דק' לכל ${h.unit === 'minutes' ? 'דקה' : unitLabel(h) === 'פעמים' ? 'פעם' : unitLabel(h)}`;
+    const amt = row.querySelector('input');
+    const [minus, plus] = row.querySelectorAll('.step button');
+    const go = row.querySelector('.go');
+    const val = () => parseFloat(String(amt.value).replace(',', '.'));
+    const sync = () => {
+      const v = val();
+      go.textContent = v > 0 ? `+${Math.round(v * h.timeReward * 10) / 10} דק'` : '—';
+      go.disabled = !(v > 0);
+    };
+    minus.addEventListener('click', () => { amt.value = Math.max(0, (val() || 0) - 1); sync(); });
+    plus.addEventListener('click', () => { amt.value = (val() || 0) + 1; sync(); });
+    amt.addEventListener('input', sync);
+    go.addEventListener('click', async () => {
+      if (!(val() > 0)) return;
+      busy(go, true);
+      const st = await window.lock.logHabitForTime(h.id, val());
+      bvSig = null;
+      render(st);
+    });
+    sync();
+    row.dataset.name = String(h.name || '').toLowerCase();
+    box.appendChild(row);
+  }
+  filterHabits();
+}
+
+function filterHabits() {
+  const q = el('bv-habit-search').value.trim().toLowerCase();
+  for (const row of el('bv-habits').children) {
+    if (row.dataset.name !== undefined) row.classList.toggle('hidden', !!q && !row.dataset.name.includes(q));
+  }
+}
+el('bv-habit-search').addEventListener('input', filterHabits);
+
+function buildVault(state) {
+  const mins = Math.floor((state.vaultSeconds || 0) / 60);
+  el('bv-vault-desc').textContent = mins > 0 ? `יש בכספת ${mins} דק'. בחר כמה למשוך:` : 'הכספת ריקה כרגע.';
+  const box = el('bv-vault');
+  box.innerHTML = '';
+  const opts = [5, 10, 15, 30, 60].filter((m) => m < mins);
+  if (mins > 0) opts.push(mins);
+  for (const m of opts) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = m === mins ? `הכל (${m} דק')` : `${m} דק'`;
+    b.addEventListener('click', async () => {
+      for (const c of box.children) c.disabled = true;
+      const st = await window.lock.vaultWithdraw(m * 60);
+      bvSig = null;
+      render(st);
+    });
+    box.appendChild(b);
+  }
+  if (mins > 0) {
+    // Custom amount, in minutes.
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; gap:8px; width:100%; margin-top:4px;';
+    row.innerHTML = `<input type="number" class="reason-input habit-amt" min="1" step="1" placeholder="סכום אחר (דק')" style="flex:1; width:auto; padding:10px 12px;">
+      <button class="go blue" type="button">משוך</button>`;
+    const input = row.querySelector('input');
+    const go = row.querySelector('button');
+    go.addEventListener('click', async () => {
+      const m = parseFloat(String(input.value).replace(',', '.'));
+      if (!(m > 0)) { input.focus(); return; }
+      go.disabled = true;
+      const st = await window.lock.vaultWithdraw(Math.round(Math.min(m, mins) * 60));
+      bvSig = null;
+      render(st);
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+    box.appendChild(row);
+  }
+}
+
 function renderBudget(state) {
-  el('emoji').textContent = '⏳';
-  el('title').textContent = 'נגמר זמן המסך';
-  el('sub').textContent = 'עברת את תקציב הזמן היומי. השלימו הרגל כדי לקבל עוד זמן, או המתינו למחר.';
-  // No countdown here — nothing is ticking down — so the break screen's
-  // "time remaining" label and progress bar must not come along for the ride.
-  el('count').textContent = fmt(state.overSeconds * 1000);
-  el('count-lbl').textContent = 'מעל התקציב';
-  el('bar-wrap').classList.add('hidden');
-
-  el('approve').classList.add('hidden');
-  el('approve-hint').classList.add('hidden');
-  el('approve-reason-panel').classList.add('hidden');
+  el('break-view').classList.add('hidden');
+  el('budget-view').classList.toggle('hidden', urgentOpen); // the urgent panel gets the screen to itself
+  el('bv-used').textContent = hm(state.usedSeconds);
+  el('bv-budget').textContent = hm(state.budgetSeconds);
+  el('bv-over').textContent = hm(state.overSeconds);
   el('release').classList.toggle('hidden', !state.isDev);
-
-  renderHabitPicker(state);
-  renderVaultPanel(state);
+  // Rebuild only on real change, so a tick never wipes an amount being typed.
+  const sig = JSON.stringify([state.habits, Math.floor((state.vaultSeconds || 0) / 60)]);
+  if (sig !== bvSig) {
+    bvSig = sig;
+    buildBudgetHabits(state);
+    buildVault(state);
+  }
   applyUrgentUI();
 }
+
+el('bv-study').addEventListener('click', async () => {
+  busy(el('bv-study'), true);
+  render(await window.lock.studyMode());
+  busy(el('bv-study'), false);
+});
+el('bv-notme').addEventListener('click', async () => {
+  const input = el('bv-notme-name');
+  if (!input.value.trim()) { input.focus(); return; }
+  busy(el('bv-notme'), true);
+  render(await window.lock.notMe(input.value.trim()));
+  busy(el('bv-notme'), false);
+});
+el('bv-notme-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') el('bv-notme').click(); });
 
 function render(state) {
   if (!state || !state.locked) return;
@@ -134,6 +248,8 @@ function render(state) {
     return;
   }
 
+  el('budget-view').classList.add('hidden');
+  el('break-view').classList.remove('hidden');
   el('vault-panel').classList.add('hidden'); // withdraw is a budget-lock-only affordance
   const isBreak = state.mode === 'break';
   el('emoji').textContent = isBreak ? '🔒' : '⏳';
@@ -190,16 +306,25 @@ function applyUrgentUI() {
 el('urgent').addEventListener('click', () => {
   urgentOpen = true;
   el('urgent-reason-input').value = '';
+  for (const o of document.querySelectorAll('#urgent-mins .chip')) o.classList.remove('sel');
   render(lastState);
   el('urgent-reason-input').focus();
 });
+for (const c of document.querySelectorAll('#urgent-mins .chip')) {
+  c.addEventListener('click', () => {
+    for (const o of document.querySelectorAll('#urgent-mins .chip')) o.classList.toggle('sel', o === c);
+  });
+}
 el('urgent-back').addEventListener('click', () => { urgentOpen = false; render(lastState); });
 el('urgent-send').addEventListener('click', async () => {
   const input = el('urgent-reason-input');
   const reason = input.value.trim();
+  const sel = document.querySelector('#urgent-mins .chip.sel');
+  if (!sel) { el('urgent-mins').animate([{ opacity: .3 }, { opacity: 1 }], 400); return; }
   if (!reason) { input.reportValidity(); return; }
   el('urgent-send').disabled = true;
-  await window.lock.urgent(reason);
+  await window.lock.urgent(reason, Number(sel.dataset.m));
+  el('urgent-send').disabled = false;
   urgentOpen = false;
 });
 el('urgent-reason-input').addEventListener('keydown', (e) => {
@@ -255,7 +380,7 @@ el('vault-withdraw-btn').addEventListener('click', async () => {
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
   const t = e.target;
-  const typing = t && (t.id === 'approve-reason-input' || t.id === 'urgent-reason-input' || t.classList.contains('habit-amt'));
+  const typing = t && (t.id === 'approve-reason-input' || t.id === 'urgent-reason-input' || t.id === 'bv-notme-name' || t.classList.contains('habit-amt'));
   if (typing && !e.altKey && !e.metaKey && e.key !== 'Escape' && e.key !== 'Tab') return;
   // swallow everything else — the window is a dead end by design
   e.preventDefault();

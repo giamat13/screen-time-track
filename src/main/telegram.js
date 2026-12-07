@@ -238,9 +238,27 @@ class TelegramBot {
         this._onCommand('lock', { chatId, text, at });
         continue;
       }
+      const habit = parseHabitCommand(text);
+      if (habit) {
+        this._onCommand('habit', { chatId, text, at, ...habit, reply: (t) => this._send(cfg.botToken, chatId, t) });
+        continue;
+      }
       this._onMessage({ chatId, text, at, negative: isNegativeReply(text) });
     }
   }
 }
 
-module.exports = { TelegramBot, isNegativeReply };
+// "/h" -> list, "/h2" or "/h 2" -> habit #2, "/h water 3" -> habit matching "water", amount 3.
+function parseHabitCommand(text) {
+  const m = /^\/h(\d*)(?:@\S+)?(?:\s+(.*))?$/i.exec(String(text).trim());
+  if (!m) return null;
+  let rest = (m[2] || '').trim();
+  let amount = 1;
+  const am = /^(.*?)\s+(-?\d+(?:\.\d+)?)$/.exec(rest);
+  if (am && (am[1] || m[1])) { rest = am[1].trim(); amount = Number(am[2]); }
+  else if (m[1] && /^-?\d+(?:\.\d+)?$/.test(rest)) { amount = Number(rest); rest = ''; }
+  const index = m[1] ? Number(m[1]) : /^\d+$/.test(rest) ? Number(rest) : 0;
+  return { index, query: index ? '' : rest, amount };
+}
+
+module.exports = { TelegramBot, isNegativeReply, parseHabitCommand };

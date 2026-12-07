@@ -62,7 +62,7 @@ const activityWatch = require('./activityWatch');
 const { BreakReminder } = require('./breakReminder');
 const { TimeBudget } = require('./timeBudget');
 const { TelegramBot } = require('./telegram');
-const { settingChangeMessages, timeAddedMessage, computerUnlockedMessage } = require('./watcherNotifications');
+const { settingChangeMessages, timeAddedMessage, habitRewardMessage, shouldNotifyComputerUnlocked, computerUnlockedMessage } = require('./watcherNotifications');
 const taskmgrBlock = require('./taskmgrBlock');
 const { createForestEngine, SPECIES: FOREST_SPECIES, ACHIEVEMENTS: FOREST_ACHIEVEMENTS } = require('./forest');
 
@@ -388,7 +388,7 @@ function startBreakReminder() {
     onUnlock: (reason) => {
       // The budget lock can outlive a break lock (and vice versa). Only announce
       // that the computer opened when the other lock system is also clear.
-      if (reason !== 'urgent_release' && !(timeBudget && timeBudget.isLocked())) {
+      if (shouldNotifyComputerUnlocked(reason) && !(timeBudget && timeBudget.isLocked())) {
         notifyWatchers(computerUnlockedMessage('break', reason));
       }
     },
@@ -417,7 +417,7 @@ function startTimeBudget() {
     updateLock: (state) => updateLock(state, 'budget'),
     hideLock: () => hideLock('budget'),
     onUnlock: (reason) => {
-      if (reason !== 'urgent_release' && !(breakReminder && breakReminder.getStatus().isLocked)) {
+      if (shouldNotifyComputerUnlocked(reason) && !(breakReminder && breakReminder.getStatus().isLocked)) {
         notifyWatchers(computerUnlockedMessage('budget', reason));
       }
     },
@@ -454,10 +454,32 @@ function notifyHabitTimeReward(habit, amount, when, target = 'budget') {
   const normalizedAmount = Math.round(Number(amount) * 100) / 100;
   const minutes = store.timeRewardMinutesFor(habit, normalizedAmount);
   if (minutes > 0) {
-    const message = timeAddedMessage('Habit reward', minutes, target);
+    const message = habitRewardMessage(habit, minutes, target);
     if (message) notifyWatchers(message);
   }
   return minutes;
+}
+
+// /h from Telegram: log progress on a habit, or list the habits when none matches.
+function handleTelegramHabit({ index, query, amount, reply }) {
+  const habits = store.getHabits();
+  const q = (query || '').toLowerCase();
+  const matches = index ? habits.filter((_, i) => i === index - 1)
+    : q ? habits.filter((h) => h.name.toLowerCase().includes(q)) : [];
+  if (matches.length !== 1) {
+    if (!habits.length) return reply('No habits yet. Add one in the Screen Time app.');
+    const list = (q && matches.length ? matches : habits).map((h) => {
+      const i = habits.indexOf(h) + 1;
+      return `/h${i} ${h.emoji || ''} ${h.name} (${h.periodCount}/${h.periodTarget})`;
+    });
+    return reply(`${q && !matches.length ? `No habit matches "${query}". ` : ''}Tap one to log it:\n${list.join('\n')}\n\nAmount: /h2 3`);
+  }
+  const habit = matches[0];
+  const result = store.logHabit(habit.id, amount);
+  if (!result) return reply('Could not log that habit.');
+  notifyHabitTimeReward(habit, amount, null);
+  if (timeBudget) timeBudget.check();
+  reply(`✅ ${result.emoji || ''} ${result.name}: ${result.periodCount}/${result.periodTarget}`);
 }
 
 function startTelegram() {
@@ -471,7 +493,7 @@ function startTelegram() {
       // A veto from a watcher re-locks / re-beeps based on how fast it arrived.
       if (msg && msg.negative && breakReminder) breakReminder.onTelegramVeto();
     },
-    onCommand: (cmd) => {
+    onCommand: (cmd, payload) => {
       if (!telegramEnabled()) return;
       // /lock does exactly what a break reminder firing does — except a
       // watcher's forced lock can't be waved off with "approve me".
@@ -479,6 +501,7 @@ function startTelegram() {
         breakReminder.forcePrompt(false);
         presentBreakPromptIfRinging();
       }
+      if (cmd === 'habit' && payload) handleTelegramHabit(payload);
     },
     // Persist a learned @username -> chat id so a watcher added by @username in
     // the app can still be reached (Telegram needs the numeric id to send).
@@ -550,7 +573,8 @@ function unregisterLockShortcuts() {
 // break lock ends up rendering "screen time is up" (and vice versa). The break
 // wins — it has a real countdown that must not be hijacked mid-break — and the
 // loser keeps its own locked state, taking the window over when the break lifts.
-let lockOwner = null; // 'break' | 'budget'
+let lockOwner = null;
+let urgentBreakTimer = null; // brings the break alarm back after a timed urgent unlock // 'break' | 'budget'
 
 function ownerLockState(sys) {
   if (sys === 'break') return breakReminder && breakReminder.getStatus().isLocked ? breakReminder.getLockState() : null;
@@ -859,12 +883,10 @@ function setupIpc() {
       return result;
     },
     withdrawFromVault: (seconds) => {
-      const before = store.getVaultStatus().seconds;
-      const result = store.withdrawFromVault(seconds);
-      const after = store.getVaultStatus().seconds;
-      const addedMinutes = Math.max(0, before - after) / 60;
-      if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
-      if (timeBudget) timeBudget.check();
+      const result = timeBudget && timeBudget.isLocked()
+        ? timeBudget.withdrawFromVaultAndCheck(seconds)
+        : store.withdrawFromVault(seconds);
+      if (timeBudget && !timeBudget.isLocked()) timeBudget.check();
       return result;
     },
     depositToVault: (seconds) => {
@@ -908,15 +930,25 @@ function setupIpc() {
   });
   // "It's urgent" — unlocks whatever is holding the screen and tells the
   // watchers, so the escape hatch costs social capital instead of being silent.
-  ipcMain.handle('lock:urgent', (_e, reason) => {
+  ipcMain.handle('lock:urgent', (_e, reason, minutes) => {
+    const mins = Math.round(Number(minutes));
+    if (!(mins >= 1 && mins <= 120)) return { locked: true }; // a duration must be chosen
     const breakLocked = !!(breakReminder && breakReminder.getStatus().isLocked);
     const budgetLocked = !!(timeBudget && timeBudget.isLocked());
     if (!breakLocked && !budgetLocked) return { locked: false };
     const what = breakLocked ? 'the break lock' : 'the screen time limit';
-    notifyWatchers(`🚨 Emergency unlock: ${what} was released.`);
-    log.warn('lock.urgent_release', { what });
-    if (breakLocked) breakReminder.urgentRelease();
-    if (budgetLocked) timeBudget.urgentRelease();
+    const why = String(reason || '').trim().slice(0, 200);
+    notifyWatchers(`🔓 Unlocked early for ${mins} minutes: ${what} was released.${why ? ' Reason: ' + why : ''}`);
+    log.warn('lock.urgent_release', { what, minutes: mins });
+    if (breakLocked) {
+      breakReminder.urgentRelease();
+      // shortcut: in-memory timer, lost if the app restarts during the window.
+      clearTimeout(urgentBreakTimer);
+      urgentBreakTimer = setTimeout(() => {
+        if (breakReminder && !breakReminder.getStatus().isLocked) { breakReminder.forcePrompt(); presentBreakPromptIfRinging(); }
+      }, mins * 60000);
+    }
+    if (budgetLocked) timeBudget.urgentRelease(mins);
     return { locked: false };
   });
 
@@ -938,13 +970,24 @@ function setupIpc() {
     if (timeBudget) timeBudget.check();
     return result;
   });
+  // Time's-up screen shortcuts. Budget lock only — a break lock must not be
+  // skippable this way. applySettings notifies the watchers and unlocks.
+  const budgetOnlyLock = () => !!(timeBudget && timeBudget.isLocked())
+    && !(breakReminder && breakReminder.getStatus().isLocked);
+  ipcMain.handle('lock:studyMode', () => {
+    if (!budgetOnlyLock()) return { locked: true };
+    applySettings({ studyMode: true });
+    return timeBudget.getLockState();
+  });
+  ipcMain.handle('lock:notMe', (_e, name) => {
+    if (!budgetOnlyLock() || !String(name || '').trim()) return { locked: true };
+    store.startOtherUser(name);
+    applySettings({ notMe: true });
+    return timeBudget.getLockState();
+  });
   ipcMain.handle('lock:vaultWithdraw', (_e, seconds) => {
     if (!timeBudget || !timeBudget.isLocked()) return { locked: false };
-    const before = store.getVaultStatus().seconds;
     const result = timeBudget.withdrawFromVaultAndCheck(seconds);
-    const after = store.getVaultStatus().seconds;
-    const addedMinutes = Math.max(0, before - after) / 60;
-    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
     return result;
   });
 
@@ -964,12 +1007,10 @@ function setupIpc() {
   ipcMain.handle('vault:getStatus', () => store.getVaultStatus());
   ipcMain.handle('vault:deposit', (_e, seconds) => store.depositToVault(seconds));
   ipcMain.handle('vault:withdraw', (_e, seconds) => {
-    const before = store.getVaultStatus().seconds;
-    const result = store.withdrawFromVault(seconds);
-    const after = store.getVaultStatus().seconds;
-    const addedMinutes = Math.max(0, before - after) / 60;
-    if (addedMinutes > 0) notifyWatchers(timeAddedMessage('Vault withdrawal', addedMinutes));
-    if (timeBudget) timeBudget.check();
+    const result = timeBudget && timeBudget.isLocked()
+      ? timeBudget.withdrawFromVaultAndCheck(seconds)
+      : store.withdrawFromVault(seconds);
+    if (timeBudget && !timeBudget.isLocked()) timeBudget.check();
     return result;
   });
   ipcMain.handle('streaks:get', () => store.getStreaks());
