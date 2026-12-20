@@ -1473,6 +1473,7 @@ function enrichHabit(h) {
     customUnit: h.customUnit,
     target,
     timeReward: h.timeReward || 0,
+    types: h.types || [],
     archived: !!h.archived,
     trackOnly,
     createdAt: h.createdAt,
@@ -1508,6 +1509,15 @@ function normalizeTimeReward(v) {
   return Math.max(0, Math.round((Number(v) || 0) * 2) / 2);
 }
 
+// Optional named variants of a habit, each with its own time reward: [{ name, timeReward }].
+function normalizeTypes(v) {
+  const seen = new Set();
+  return (Array.isArray(v) ? v : []).slice(0, 10).map((t) => ({
+    name: String((t && t.name) || '').trim().slice(0, 30),
+    timeReward: normalizeTimeReward(t && t.timeReward),
+  })).filter((t) => t.name && !seen.has(t.name) && seen.add(t.name));
+}
+
 function addHabit(h) {
   if (!data.habits) data.habits = [];
   const unit = h.unit === 'minutes' ? 'minutes' : h.unit === 'custom' ? 'custom' : 'count';
@@ -1521,6 +1531,7 @@ function addHabit(h) {
     customUnit: unit === 'custom' ? (String(h.customUnit || '').trim().slice(0, 20) || 'units') : undefined,
     target: clampTarget(unit, h.target),
     timeReward: normalizeTimeReward(h.timeReward),
+    types: normalizeTypes(h.types),
     createdAt: new Date().toISOString(),
     entries: []
   };
@@ -1541,6 +1552,7 @@ function updateHabit(id, partial) {
   if (partial.customUnit != null) h.customUnit = String(partial.customUnit).trim().slice(0, 20) || 'units';
   if (partial.target != null) h.target = clampTarget(habitUnit(h), partial.target);
   if (partial.timeReward != null) h.timeReward = normalizeTimeReward(partial.timeReward);
+  if (partial.types != null) h.types = normalizeTypes(partial.types);
   flush();
   return enrichHabit(h);
 }
@@ -1635,7 +1647,8 @@ function logHabit(id, amount = 1, when = null) {
     } else {
       ts = new Date().toISOString();
     }
-    entries.push({ ts, amount });
+    const type = when && when.type && (h.types || []).some((x) => x.name === when.type) ? when.type : undefined;
+    entries.push(type ? { ts, amount, type } : { ts, amount });
   } else if (amount < 0) {
     // Undo: peel `-amount` off today's most recent entries.
     let remove = -amount;
@@ -1662,8 +1675,10 @@ function clampLogAmount(v, fallback = 1) {
 // How many screen-time minutes a single log entry of `amount` earns for habit
 // `h`. Flat "per 1" scaling for every habit type: count/custom earns
 // timeReward per unit logged, minutes habits earn timeReward per minute logged.
-function timeRewardMinutesFor(h, amount) {
-  const reward = Math.max(0, Number(h.timeReward) || 0);
+function timeRewardMinutesFor(h, amount, type) {
+  // A habit may have named types (e.g. indoor / outdoor sport), each with its own reward.
+  const t = type && (h.types || []).find((x) => x.name === type);
+  const reward = Math.max(0, Number(t ? t.timeReward : h.timeReward) || 0);
   if (!reward || !(amount > 0)) return 0;
   return reward * amount;
 }
@@ -1675,9 +1690,9 @@ function timeRewardMinutesFor(h, amount) {
 function getTimeBudgetEarnedSecondsForDay(key) {
   let sec = 0;
   for (const h of (data.habits || [])) {
-    if (!(Number(h.timeReward) > 0)) continue;
+    if (!(Number(h.timeReward) > 0) && !(h.types || []).length) continue;
     for (const en of habitEntries(h)) {
-      if (en.amount > 0 && dateKey(new Date(en.ts)) === key) sec += timeRewardMinutesFor(h, en.amount) * 60;
+      if (en.amount > 0 && dateKey(new Date(en.ts)) === key) sec += timeRewardMinutesFor(h, en.amount, en.type) * 60;
     }
   }
   return sec;

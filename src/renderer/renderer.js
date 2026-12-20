@@ -1357,6 +1357,10 @@ function habitCard(h) {
         <input type="number" class="hlp-amt" min="0" step="any" value="${defAmt}" title="Decimals allowed — 0.25, 0.5, 1.5 …" />
         <span class="hlp-unit">${hlpUnit}</span>
       </div>
+      ${(h.types || []).length ? `<div class="hlp-row">
+        <label class="hlp-lbl">Type</label>
+        <select class="hlp-type time-input">${h.types.map((t) => `<option value="${escapeHtml(t.name)}">${escapeHtml(t.name)} (+${t.timeReward}m)</option>`).join('')}</select>
+      </div>` : ''}
       <div class="hlp-row">
         <label class="hlp-lbl">When</label>
         <input type="date" class="hlp-date time-input" />
@@ -1403,8 +1407,17 @@ function wireLogPanel(card, h) {
     if (!amount || amount <= 0) { toast('Enter an amount', true); return; }
     const date = dateEl.value;
     if (!date) { toast('Pick a day', true); return; }
-    doLogHabit(h.id, amount, card, { date, time: timeEl.value || '12:00' });
+    const type = card.querySelector('.hlp-type')?.value;
+    doLogHabit(h.id, amount, card, { date, time: timeEl.value || '12:00', type });
   });
+  // With types, a quick tap can't know which one — open the panel to pick.
+  if ((h.types || []).length) {
+    const more = card.querySelector('.hab-more');
+    card.querySelector('.hab-log').addEventListener('click', (e) => {
+      e.stopImmediatePropagation();
+      if (panel.classList.contains('hidden')) more.click();
+    }, true);
+  }
 }
 
 // Run the ring & XP bar from 0 to their target so they sweep in (on load and on log).
@@ -1607,6 +1620,7 @@ function openHabitForm(habit) {
   applyUnitToSlider();
   $('#hab-target').value = habit ? habit.target : (habForm.unit === 'minutes' ? 30 : 1);
   $('#hab-time-reward').value = habit ? (habit.timeReward || 0) : 0;
+  $('#hab-types').value = habit ? (habit.types || []).map((t) => `${t.name} = ${t.timeReward}`).join('\n') : '';
   syncHabitForm();
   $('#hab-form').classList.remove('hidden');
   $('#hab-name').focus();
@@ -1639,7 +1653,11 @@ $('#hab-save').addEventListener('click', async () => {
     unit: habForm.unit,
     customUnit: habForm.unit === 'custom' ? habForm.customUnit.trim() : undefined,
     target: parseInt($('#hab-target').value, 10),
-    timeReward: parseFloat($('#hab-time-reward').value) || 0
+    timeReward: parseFloat($('#hab-time-reward').value) || 0,
+    types: $('#hab-types').value.split('\n').map((l) => {
+      const i = l.lastIndexOf('=');
+      return i < 0 ? { name: l, timeReward: 0 } : { name: l.slice(0, i), timeReward: parseFloat(l.slice(i + 1).replace(',', '.')) || 0 };
+    })
   };
   if (editingHabitId) { await api.updateHabit(editingHabitId, payload); toast('Habit updated'); }
   else { await api.addHabit(payload); toast('Habit created 🌱'); }

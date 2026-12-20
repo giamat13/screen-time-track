@@ -448,11 +448,11 @@ function notifySettingChanges(before, after) {
 }
 
 function notifyHabitTimeReward(habit, amount, when, target = 'budget') {
-  if (!habit || !(Number(habit.timeReward) > 0) || !(Number(amount) > 0)) return 0;
+  if (!habit || !(Number(amount) > 0)) return 0;
   const entryDate = when && when.date ? String(when.date) : store.dateKey();
   if (entryDate !== store.dateKey()) return 0; // backdated entries do not add to today's allowance
   const normalizedAmount = Math.round(Number(amount) * 100) / 100;
-  const minutes = store.timeRewardMinutesFor(habit, normalizedAmount);
+  const minutes = store.timeRewardMinutesFor(habit, normalizedAmount, when && when.type);
   if (minutes > 0) {
     const message = habitRewardMessage(habit, minutes, target);
     if (message) notifyWatchers(message);
